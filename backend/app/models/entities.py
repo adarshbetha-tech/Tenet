@@ -41,6 +41,9 @@ class User(Base):
     budgets = relationship("Budget", back_populates="user", cascade="all, delete-orphan")
     goals = relationship("Goal", back_populates="user", cascade="all, delete-orphan")
     recurring_items = relationship("RecurringItem", back_populates="user", cascade="all, delete-orphan")
+    family_memberships = relationship("FamilyMember", back_populates="user", cascade="all, delete-orphan")
+    business_parties = relationship("BusinessParty", back_populates="user", cascade="all, delete-orphan")
+    business_invoices = relationship("BusinessInvoice", back_populates="user", cascade="all, delete-orphan")
 
 
 class Account(Base):
@@ -115,7 +118,7 @@ class Transaction(Base):
     description = Column(Text, nullable=True)
     balance_after = Column(Float, nullable=True)
 
-    source = Column(String(50), default="keyword", nullable=False) # rule, keyword, ml, user, manual, webhook
+    source = Column(String(50), default="keyword", nullable=False)
     confidence = Column(Float, default=1.0, nullable=False)
     status = Column(String(50), default="verified", nullable=False)
     is_flagged = Column(Boolean, default=False, nullable=False, index=True)
@@ -142,7 +145,7 @@ class MerchantRule(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     match_pattern = Column(String(255), nullable=False)
-    match_type = Column(String(50), default="contains", nullable=False) # contains, exact, vpa
+    match_type = Column(String(50), default="contains", nullable=False)
     category_id = Column(String(36), ForeignKey("categories.id", ondelete="CASCADE"), nullable=False)
     priority = Column(Integer, default=10, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
@@ -192,17 +195,112 @@ class RecurringItem(Base):
     payee_merchant = Column(String(255), nullable=False)
     category_id = Column(String(36), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
     amount = Column(Float, nullable=False)
-    frequency = Column(String(50), default="monthly", nullable=False) # monthly, quarterly, annual
+    frequency = Column(String(50), default="monthly", nullable=False)
     next_due_date = Column(DateTime, nullable=False)
     last_seen_date = Column(DateTime, nullable=False)
     confidence = Column(Float, default=1.0, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
-    recurring_type = Column(String(50), default="subscription", nullable=False) # subscription, emi, rent, utility, salary
+    recurring_type = Column(String(50), default="subscription", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="recurring_items")
     category = relationship("Category")
+
+
+# ==============================================================================
+# FAMILY MODULE MODELS (Parent-Controlled Teen Finance)
+# ==============================================================================
+
+class Family(Base):
+    __tablename__ = "families"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    name = Column(String(150), nullable=False)
+    created_by_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    members = relationship("FamilyMember", back_populates="family", cascade="all, delete-orphan")
+    approval_requests = relationship("ApprovalRequest", back_populates="family", cascade="all, delete-orphan")
+
+
+class FamilyMember(Base):
+    __tablename__ = "family_members"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    family_id = Column(String(36), ForeignKey("families.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), default="teen", nullable=False) # parent (admin), teen
+    allowance_amount = Column(Float, default=3000.0, nullable=False)
+    allowance_frequency = Column(String(20), default="monthly", nullable=False) # weekly, monthly
+    monthly_limit = Column(Float, default=5000.0, nullable=False)
+    approval_threshold = Column(Float, default=1000.0, nullable=False) # Spend above this needs parent approval
+    merchant_blocklist = Column(JSON, default=list, nullable=False) # e.g. ["PUBG", "Dream11", "Liquor"]
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    family = relationship("Family", back_populates="members")
+    user = relationship("User", back_populates="family_memberships")
+
+
+class ApprovalRequest(Base):
+    __tablename__ = "approval_requests"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    family_id = Column(String(36), ForeignKey("families.id", ondelete="CASCADE"), nullable=False, index=True)
+    teen_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    payee_merchant = Column(String(255), nullable=False)
+    amount = Column(Float, nullable=False)
+    category_name = Column(String(100), default="Shopping", nullable=False)
+    purpose_note = Column(String(255), nullable=False)
+    status = Column(String(20), default="pending", nullable=False) # pending, approved, rejected
+    parent_note = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    family = relationship("Family", back_populates="approval_requests")
+
+
+# ==============================================================================
+# SMALL BUSINESS MODULE MODELS (Kirana / MSME / Shop Owner)
+# ==============================================================================
+
+class BusinessParty(Base):
+    __tablename__ = "business_parties"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    party_type = Column(String(20), nullable=False) # customer, supplier
+    phone = Column(String(20), nullable=True)
+    email = Column(String(100), nullable=True)
+    gstin = Column(String(20), nullable=True) # e.g. 29ABCDE1234F1Z5
+    address = Column(String(255), nullable=True)
+    balance = Column(Float, default=0.0, nullable=False) # +ve means they owe you (receivable), -ve means you owe them (payable)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="business_parties")
+    invoices = relationship("BusinessInvoice", back_populates="party")
+
+
+class BusinessInvoice(Base):
+    __tablename__ = "business_invoices"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    party_id = Column(String(36), ForeignKey("business_parties.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_number = Column(String(50), nullable=False) # e.g. INV-2026-089
+    invoice_type = Column(String(20), nullable=False) # receivable (sales), payable (expense/vendor)
+    amount = Column(Float, nullable=False) # Base amount
+    tax_rate_pct = Column(Float, default=18.0, nullable=False) # 5, 12, 18, 28% GST
+    tax_amount = Column(Float, default=0.0, nullable=False)
+    total_amount = Column(Float, nullable=False)
+    due_date = Column(DateTime, nullable=False)
+    status = Column(String(20), default="pending", nullable=False) # pending, paid, overdue
+    notes = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="business_invoices")
+    party = relationship("BusinessParty", back_populates="invoices")
 
 
 class AuditLog(Base):
