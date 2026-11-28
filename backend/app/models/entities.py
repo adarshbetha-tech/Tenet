@@ -40,6 +40,7 @@ class User(Base):
     merchant_rules = relationship("MerchantRule", back_populates="user")
     budgets = relationship("Budget", back_populates="user", cascade="all, delete-orphan")
     goals = relationship("Goal", back_populates="user", cascade="all, delete-orphan")
+    recurring_items = relationship("RecurringItem", back_populates="user", cascade="all, delete-orphan")
 
 
 class Account(Base):
@@ -181,6 +182,27 @@ class Goal(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="goals")
+
+
+class RecurringItem(Base):
+    __tablename__ = "recurring_items"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    payee_merchant = Column(String(255), nullable=False)
+    category_id = Column(String(36), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    amount = Column(Float, nullable=False)
+    frequency = Column(String(50), default="monthly", nullable=False) # monthly, quarterly, annual
+    next_due_date = Column(DateTime, nullable=False)
+    last_seen_date = Column(DateTime, nullable=False)
+    confidence = Column(Float, default=1.0, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    recurring_type = Column(String(50), default="subscription", nullable=False) # subscription, emi, rent, utility, salary
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="recurring_items")
+    category = relationship("Category")
 
 
 class AuditLog(Base):
