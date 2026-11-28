@@ -1,0 +1,198 @@
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import delete
+
+from app.db.session import get_db
+from app.api.deps import get_current_user
+from app.models.entities import User, Category, MerchantRule, AuditLog
+from app.services.categorization.classifier import categorizer
+
+router = APIRouter(prefix="/categories", tags=["Categories & Rules"])
+
+class CreateCategoryRequest(BaseModel):
+    name: str
+    icon: Optional[str] = "tag"
+    color: Optional[str] = "#6366F1"
+    monthly_budget: Optional[float] = 0.0
+    parent_id: Optional[str] = None
+
+class CreateRuleRequest(BaseModel):
+    match_pattern: str
+    match_type: str = "contains" # contains, exact, vpa
+    category_id: str
+    priority: int = 10
+
+class TestRuleRequest(BaseModel):
+    payee_merchant: str
+    vpa: Optional[str] = None
+    description: Optional[str] = ""
+
+@router.get("/")
+async def get_categories_tree(db: AsyncSession = Depends(get_db)):
+    """Returns categories with parents and child subcategories"""
+    result = await db.execute(select(Category).order_by(Category.name.asc()))
+    categories = result.scalars().all()
+    return [
+        {
+            "id": c.id,
+            "name": c.name,
+            "slug": c.slug,
+            "icon": c.icon,
+            "color": c.color,
+            "is_income": c.is_income,
+            "monthly_budget": c.monthly_budget,
+            "parent_id": c.parent_id,
+        }
+        for c in categories
+    ]
+
+@router.post("/")
+async def create_category(
+    req: CreateCategoryRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    slug = req.name.lower().replace(" ", "-").replace("&", "and")
+    existing = await db.execute(select(Category).where(Category.name == req.name))
+    if existing.scalars().first():
+        raise HTTPException(status_code=400, detail="Category already exists")
+
+    cat = Category(
+        name=req.name,
+        slug=slug,
+        icon=req.icon or "tag",
+        color=req.color or "#6366F1",
+        monthly_budget=req.monthly_budget or 0.0,
+        parent_id=req.parent_id,
+        is_system=False,
+    )
+    db.add(cat)
+    await db.commit()
+    await db.refresh(cat)
+    return cat
+
+@router.get("/rules")
+async def list_user_rules(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns user defined merchant rules with category details"""
+    result = await db.execute(
+        select(MerchantRule)
+        .where(MerchantRule.user_id == current_user.id)
+        .order_by(MerchantRule.priority.asc(), MerchantRule.created_at.desc())
+    )
+    rules = result.scalars().all()
+
+    cat_res = await db.execute(select(Category))
+    cat_map = {c.id: c.name for c in cat_res.scalars().all()}
+
+    return [
+        {
+            "id": r.id,
+            "match_pattern": r.match_pattern,
+            "match_type": r.match_type,
+            "category_id": r.category_id,
+            "category_name": cat_map.get(r.category_id, "Unknown"),
+            "priority": r.priority,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rules
+    ]
+
+@router.post("/rules")
+async def create_merchant_rule(
+    req: CreateRuleRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Creates a new high-priority merchant rule"""
+    rule = MerchantRule(
+        user_id=current_user.id,
+        match_pattern=req.match_pattern.strip(),
+        match_type=req.match_type,
+        category_id=req.category_id,
+        priority=req.priority,
+    )
+    db.add(rule)
+
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="CREATE_MERCHANT_RULE",
+        entity_type="merchant_rule",
+        new_values={"pattern": req.match_pattern, "category_id": req.category_id},
+    )
+    db.add(audit)
+    await db.commit()
+    await db.refresh(rule)
+    return {"success": True, "rule_id": rule.id}
+
+@router.delete("/rules/{rule_id}")
+async def delete_merchant_rule(
+    rule_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(MerchantRule).where(MerchantRule.id == rule_id, MerchantRule.user_id == current_user.id)
+    )
+    rule = result.scalars().first()
+    if not rule:
+        raise HTTPException(status_code=404, detail="Rule not found")
+
+    await db.delete(rule)
+    await db.commit()
+    return {"success": True, "message": "Rule deleted"}
+
+@router.post("/test-rule")
+async def test_rule_sandbox(
+    req: TestRuleRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Test-a-rule tool bench:
+    Runs candidate payee, VPA, and description through the 4-layer pipeline
+    and returns exact matching rationale, layer, and confidence score.
+    """
+    # Fetch user rules
+    rules_res = await db.execute(select(MerchantRule).where(MerchantRule.user_id == current_user.id))
+    rules = rules_res.scalars().all()
+
+    cat_res = await db.execute(select(Category))
+    cat_map = {c.id: c.name for c in cat_res.scalars().all()}
+
+    formatted_user_rules = [
+        {
+            "match_pattern": r.match_pattern,
+            "match_type": r.match_type,
+            "category_name": cat_map.get(r.category_id, "Custom"),
+            "priority": r.priority,
+        }
+        for r in rules
+    ]
+
+    result = categorizer.categorize(
+        payee=req.payee_merchant,
+        vpa=req.vpa,
+        description=req.description or "",
+        user_rules=formatted_user_rules,
+    )
+
+    return {
+        "input": {
+            "payee": req.payee_merchant,
+            "vpa": req.vpa,
+            "description": req.description,
+        },
+        "resolved_category": result["category"],
+        "confidence": result["confidence"],
+        "confidence_percentage": f"{int(result['confidence'] * 100)}%",
+        "layer_source": result["source"], # rule, keyword, ml
+        "needs_review": result["needs_review"],
+        "matched_pattern": result["matched_pattern"],
+        "explanation": f"Categorized via Layer ({result['source'].upper()}) based on pattern '{result['matched_pattern']}' with {int(result['confidence'] * 100)}% certainty.",
+    }

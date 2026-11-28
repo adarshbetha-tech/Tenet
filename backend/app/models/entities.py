@@ -38,6 +38,8 @@ class User(Base):
     transactions = relationship("Transaction", back_populates="user", cascade="all, delete-orphan")
     raw_ingests = relationship("RawIngest", back_populates="user")
     merchant_rules = relationship("MerchantRule", back_populates="user")
+    budgets = relationship("Budget", back_populates="user", cascade="all, delete-orphan")
+    goals = relationship("Goal", back_populates="user", cascade="all, delete-orphan")
 
 
 class Account(Base):
@@ -45,9 +47,9 @@ class Account(Base):
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    account_number_mask = Column(String(50), nullable=False) # e.g. "XX4392"
-    bank_name = Column(String(100), nullable=False) # SBI, HDFC, ICICI, Axis, Indian Bank, Cash, etc.
-    account_type = Column(String(50), default="savings", nullable=False) # savings, current, credit_card, cash, business
+    account_number_mask = Column(String(50), nullable=False)
+    bank_name = Column(String(100), nullable=False)
+    account_type = Column(String(50), default="savings", nullable=False)
     balance = Column(Float, default=0.0, nullable=False)
     currency = Column(String(10), default="INR", nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
@@ -73,6 +75,7 @@ class Category(Base):
 
     subcategories = relationship("Category", backref="parent", remote_side=[id])
     transactions = relationship("Transaction", back_populates="category")
+    budgets = relationship("Budget", back_populates="category")
 
 
 class RawIngest(Base):
@@ -82,11 +85,11 @@ class RawIngest(Base):
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
     file_name = Column(String(255), nullable=False)
-    file_type = Column(String(50), nullable=False) # csv, xlsx, pdf, webhook, aa_mock, manual
+    file_type = Column(String(50), nullable=False)
     bank_detected = Column(String(100), nullable=False)
-    raw_content = Column(Text, nullable=True) # Full raw payload stored for idempotent reprocessing
+    raw_content = Column(Text, nullable=True)
     row_count = Column(Integer, default=0, nullable=False)
-    status = Column(String(50), default="processed", nullable=False) # processed, rolled_back, failed
+    status = Column(String(50), default="processed", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="raw_ingests")
@@ -102,22 +105,21 @@ class Transaction(Base):
     category_id = Column(String(36), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True, index=True)
     raw_ingest_id = Column(String(36), ForeignKey("raw_ingests.id", ondelete="SET NULL"), nullable=True, index=True)
 
-    amount = Column(Float, nullable=False) # Negative for debit/expense, positive for credit/income
-    txn_type = Column(String(20), nullable=False) # debit, credit
+    amount = Column(Float, nullable=False)
+    txn_type = Column(String(20), nullable=False)
     date = Column(DateTime, nullable=False, index=True)
-    payee_merchant = Column(String(255), nullable=False, index=True) # Merchant name, e.g. Swiggy, Amazon
-    upi_ref = Column(String(100), nullable=True, index=True) # 12-digit UPI RRN e.g. 432190881290
-    vpa = Column(String(150), nullable=True, index=True) # e.g. swiggy@icici
+    payee_merchant = Column(String(255), nullable=False, index=True)
+    upi_ref = Column(String(100), nullable=True, index=True)
+    vpa = Column(String(150), nullable=True, index=True)
     description = Column(Text, nullable=True)
     balance_after = Column(Float, nullable=True)
 
     source = Column(String(50), default="keyword", nullable=False) # rule, keyword, ml, user, manual, webhook
     confidence = Column(Float, default=1.0, nullable=False)
-    status = Column(String(50), default="verified", nullable=False) # verified, flagged, pending_review
+    status = Column(String(50), default="verified", nullable=False)
     is_flagged = Column(Boolean, default=False, nullable=False, index=True)
     flag_reason = Column(String(255), nullable=True)
 
-    # Unique deterministic dedupe_hash to prevent duplicate imports
     dedupe_hash = Column(String(64), unique=True, nullable=False, index=True)
     
     notes = Column(Text, nullable=True)
@@ -147,12 +149,46 @@ class MerchantRule(Base):
     user = relationship("User", back_populates="merchant_rules")
 
 
+class Budget(Base):
+    __tablename__ = "budgets"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    category_id = Column(String(36), ForeignKey("categories.id", ondelete="CASCADE"), nullable=False, index=True)
+    monthly_limit = Column(Float, nullable=False)
+    alert_threshold_80 = Column(Boolean, default=True, nullable=False)
+    alert_threshold_100 = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="budgets")
+    category = relationship("Category", back_populates="budgets")
+
+
+class Goal(Base):
+    __tablename__ = "goals"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(150), nullable=False)
+    target_amount = Column(Float, nullable=False)
+    current_amount = Column(Float, default=0.0, nullable=False)
+    target_date = Column(DateTime, nullable=False)
+    color = Column(String(20), default="#10B981")
+    icon = Column(String(50), default="target")
+    is_achieved = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="goals")
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     user_id = Column(String(36), nullable=True, index=True)
-    action = Column(String(100), nullable=False) # CREATE_TX, EDIT_CATEGORY, SPLIT_TX, IMPORT_STATEMENT, UNDO_IMPORT, LOGIN
+    action = Column(String(100), nullable=False)
     entity_type = Column(String(50), nullable=False)
     entity_id = Column(String(36), nullable=True)
     old_values = Column(JSON, nullable=True)
