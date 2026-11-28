@@ -14,6 +14,10 @@ from app.api.v1.budgets import router as budgets_router
 from app.api.v1.insights import router as insights_router
 from app.api.v1.family import router as family_router
 from app.api.v1.business import router as business_router
+from app.api.v1.security import router as security_router
+from app.api.v1.notifications import router as notifications_router
+from app.api.v1.settings import router as settings_router
+from app.api.v1.demo import router as demo_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -51,6 +55,10 @@ app.include_router(budgets_router, prefix="/api/v1")
 app.include_router(insights_router, prefix="/api/v1")
 app.include_router(family_router, prefix="/api/v1")
 app.include_router(business_router, prefix="/api/v1")
+app.include_router(security_router, prefix="/api/v1")
+app.include_router(notifications_router, prefix="/api/v1")
+app.include_router(settings_router, prefix="/api/v1")
+app.include_router(demo_router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 async def health_check():
