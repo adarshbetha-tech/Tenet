@@ -1,0 +1,119 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    /* Confident Indigo primary */
+    --primary: 238 84% 60%;
+    --primary-foreground: 210 40% 98%;
+    --primary-hover: 238 84% 54%;
+
+    --secondary: 214 32% 91%;
+    --secondary-foreground: 222 47% 11%;
+
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+
+    --accent: 214 32% 91%;
+    --accent-foreground: 222 47% 11%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 238 84% 60%;
+
+    --radius: 0.5rem;
+
+    /* Semantic Fintech Variables */
+    --fintech-income: 152 76% 40%;
+    --fintech-income-subtle: 152 76% 96%;
+    --fintech-expense: 350 89% 60%;
+    --fintech-expense-subtle: 350 89% 97%;
+    --fintech-warning: 38 92% 50%;
+    --fintech-warning-subtle: 38 92% 96%;
+    --fintech-neutral: 215 16% 47%;
+  }
+
+  .dark {
+    --background: 224 71% 4%;
+    --foreground: 213 31% 96%;
+
+    --card: 222 47% 8%;
+    --card-foreground: 213 31% 96%;
+
+    --popover: 222 47% 8%;
+    --popover-foreground: 213 31% 96%;
+
+    --primary: 238 84% 67%;
+    --primary-foreground: 222 47% 8%;
+    --primary-hover: 238 84% 72%;
+
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 217 33% 15%;
+    --muted-foreground: 215 20% 65%;
+
+    --accent: 217 33% 17%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 217 33% 16%;
+    --input: 217 33% 16%;
+    --ring: 238 84% 67%;
+
+    /* Dark Mode Semantic Fintech Variables */
+    --fintech-income: 152 76% 50%;
+    --fintech-income-subtle: 152 76% 12%;
+    --fintech-expense: 350 89% 65%;
+    --fintech-expense-subtle: 350 89% 12%;
+    --fintech-warning: 38 92% 60%;
+    --fintech-warning-subtle: 38 92% 12%;
+    --fintech-neutral: 215 20% 65%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+/* Indian Currency and Data Table Tabular Numerals */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle scrollbars for fintech density */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
+}
