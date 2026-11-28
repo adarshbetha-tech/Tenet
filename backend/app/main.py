@@ -1,6 +1,22 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
+
 from app.core.config import settings
+from app.db.init_db import init_db, seed_default_data
+from app.db.session import AsyncSessionLocal
+from app.api.v1.auth import router as auth_router
+from app.api.v1.ingest import router as ingest_router
+from app.api.v1.transactions import router as transactions_router
+from app.api.v1.dashboard import router as dashboard_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: create tables and seed default categories / demo user
+    await init_db()
+    async with AsyncSessionLocal() as db:
+        await seed_default_data(db)
+    yield
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -8,6 +24,7 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # CORS setup
@@ -18,6 +35,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Include v1 Routers
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(ingest_router, prefix="/api/v1")
+app.include_router(transactions_router, prefix="/api/v1")
+app.include_router(dashboard_router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 async def health_check():
