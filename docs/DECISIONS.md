@@ -1,39 +1,47 @@
-# Architecture Decisions
+# Architecture Decisions (`docs/DECISIONS.md`)
 
 ## Accepted Decisions (Phase 1 Stabilization — 2026-12-04)
 
 1. **Retain Existing Stack (`T0.2` / `T0.3`)**
-   - **Decision:** Keep Next.js 14 (`14.2.x`), React 18, TypeScript, Tailwind CSS, FastAPI, SQLAlchemy 2 Async, and SQLite (local dev) / PostgreSQL 16 (production/Docker).
-   - **Rationale:** Preserves existing Round 0 UI and backend services without risky framework churn; minimizes time to P0 vertical slices.
-   - **Consequences:** ESLint was pinned to `eslint@8.57.1` and `eslint-config-next@14.2.35` to match Next 14 cleanly without forcing a Next 15/16 upgrade.
+   - **Decision:** Keep Next.js `14.2.35`, React `18.3.1`, TypeScript, Tailwind CSS `3.4.14`, shadcn/ui Base UI Nova + Aceternity UI, FastAPI, SQLAlchemy 2 Async, and SQLite (local dev) / PostgreSQL 16 (production/Docker).
+   - **Rationale:** Preserves stabilized frontend builds and UI components without framework migration churn.
 
 2. **Isolate Missing `celery_worker` in `docker-compose.yml` (`T0.3`)**
-   - **Decision:** Put `celery_worker` under `profiles: ["async-worker"]` instead of creating placeholder Celery boilerplate.
-   - **Rationale:** All statement ingestion currently runs synchronously inside FastAPI (`backend/app/api/v1/ingest.py`) and `backend/app/workers/` does not exist. Isolating the service prevents `docker compose up` from crash-looping while keeping the Redis/Celery definition documented for future async workers or an outbox pattern.
-   - **Alternatives Rejected:** Writing an empty stub `celery_app.py` (adds dead infrastructure) or deleting Redis/worker config completely.
+   - **Decision:** Gate `celery_worker` under `profiles: ["async-worker"]` until outbox/async tasks exist.
+   - **Rationale:** Statement ingestion runs synchronously in FastAPI today and `app.workers.celery_app` does not exist yet.
 
 3. **Strict Parser Failure on Invalid Dates/Amounts (`T0.3`)**
-   - **Decision:** Make `parse_date` and `parse_float` in `backend/app/services/parsers/bank_parsers.py` raise `ValueError` (surfaced as HTTP 422 in `ingest.py`) instead of silently falling back to `datetime.utcnow()` or swallowing per-row errors.
-   - **Rationale:** Silently fabricating today's date or dropping malformed rows corrupts financial ledgers and cash-flow calculations.
+   - **Decision:** `parse_date` and `parse_float` in `backend/app/services/parsers/bank_parsers.py` raise `ValueError` (HTTP `422`) instead of silently falling back to `datetime.utcnow()` or dropping malformed values silently.
 
-4. **Track `frontend/src/lib/` in Git (`.gitignore` fix, `T0.2`)**
-   - **Decision:** Scope Python's `lib/` and `lib64/` ignore rules to `/lib/` and `/lib64/` and restore `frontend/src/lib/utils.ts`.
-   - **Rationale:** Unscoped `lib/` caused `frontend/src/lib/utils.ts` to be excluded from version control, breaking every UI component and page.
+4. **Track `frontend/src/lib/` in Git & Enforce Build Gates (`T0.2`)**
+   - **Decision:** Scoped `.gitignore` to `/lib/` & `/lib64/`, restored `frontend/src/lib/utils.ts`, and removed `ignoreBuildErrors`/`ignoreDuringBuilds` from `frontend/next.config.mjs`.
 
-5. **Enforce TypeScript & ESLint Build Gates (`T0.2`)**
-   - **Decision:** Remove `ignoreBuildErrors: true` and `ignoreDuringBuilds: true` from `frontend/next.config.mjs` and enable `output: "standalone"`.
-   - **Rationale:** Error suppression hid missing imports (`Card` in `topbar.tsx`, `ArrowRight` in `family/page.tsx`) and union type bugs.
-
-6. **Next.js 14 Geist Font & Tailwind v3 Nova Compatibility (`2026-12-04`)**
-   - **Decision:** Install `geist` (`1.9.2`) and import `GeistSans`/`GeistMono` from `geist/font/*` instead of `next/font/google`; strip Tailwind v4-only directives (`tw-animate-css`, `shadcn/tailwind.css`) from `globals.css`; preserve Nova `oklch` CSS variables in `tailwind.config.ts` via `color-mix(in oklch, var(...) calc(<alpha-value> * 100%), transparent)`.
-   - **Rationale:** Next.js 14.2 does not export `Geist` from `next/font/google`, and Tailwind CSS 3.4.14 does not support `@theme inline`, `@custom-variant`, `@utility`, or `hsl(oklch(...))`.
-   - **Operational Note (Windows OneDrive):** OneDrive Files On-Demand attaches `ReparsePoint` (`0x9000e01a`) to `.next` subfolders, causing `EINVAL: invalid argument, readlink` in `next dev`. Clearing `frontend/.next` resolves startup; pausing OneDrive sync or moving the local clone outside OneDrive prevents recurrence.
+5. **Next.js 14 Geist Font, Tailwind v3 Compatibility & Nova UI Primitives (`2026-12-04`)**
+   - **Decision:** Use `geist/font/sans` and `geist/font/mono` instead of Next 15-only `next/font/google` `Geist`; preserve Nova `oklch` variables via `color-mix(...)` in Tailwind `3.4.14`; adapt all 14 shadcn Base UI Nova components to Tailwind v3 without reinitializing shadcn or breaking `utils.ts`.
+   - **Operational Note (Windows OneDrive):** Clear `frontend/.next` before `next dev` if OneDrive reparse attributes trigger `EINVAL: invalid argument, readlink`.
 
 ---
 
-## Proposed Decisions (Pending Next-Phase Approval)
+## Finalized Target Architecture Decisions (4-Workspace Ecosystem — Approved for Planning)
 
-- **Workspace Isolation (`T1.1`):** Introduce `workspaces` (`personal`, `family`, `business`) and `memberships` tables, adding `workspace_id` and server-side membership checks across all domain entities.
-- **Exact Money Arithmetic (`T1.1`):** Migrate monetary columns from `Float` to integer minor units (`amount_minor` in paise) + explicit `currency` (`INR`), with atomic `available_balance_minor` and `posted_balance_minor` on `Account`.
-- **Database Migrations (`T1.1`):** Initialize Alembic (`backend/alembic/`) and replace auto-DDL `Base.metadata.create_all` for schema evolution.
-- **Modular Monolith Boundaries (`T1.2`–`T6.x`):** Wire frontend pages incrementally to authenticated backend APIs, replace mock backend responses in `family.py` / `business.py` / `insights.py` / `dashboard.py`, and keep optional LLM categorization isolated behind deterministic Layers 1–3.
+6. **Four Separate Financial Workspaces (`personal`, `minor`, `parent`, `business`)**
+   - **Decision:** Replace the earlier 3-workspace draft (`personal`, `family`, `business`) with **4 explicit workspace types** (`personal`, `minor`, `parent`, `business`), connected via a dedicated `parent_minor_links` table rather than merging parent and minor accounts into a single `family` container.
+   - **Rationale:** Matches distinct user journeys, dashboards, financial education needs, and multi-minor oversight. Allows one Parent workspace to supervise multiple linked Minor workspaces while keeping Personal and Parent balances cleanly separated.
+
+7. **Configurable ₹3,000 Minor Approval Threshold**
+   - **Decision:** Model `approval_threshold_minor` per `parent_minor_links` record stored as integer paise, initialized to **`300000` (₹3,000)** for the hackathon demonstration, while enforcing `merchant_blocklist` and `spending_limit_minor` rules server-side.
+   - **Rationale:** Prevents hardcoding rules while giving judges an immediately demonstrable restricted transaction threshold.
+
+8. **Integer Minor Units (`BigInteger` Paise) Across All Financial Domains**
+   - **Decision:** Migrate all monetary fields (transactions, accounts, ledger entries, budgets, goals, allowances, sales, inventory costs, invoices) from binary `Float` to `BigInteger` minor units (`paise`) + explicit `currency` (`"INR"`).
+   - **Rationale:** Eliminates IEEE-754 floating-point drift across balances, GST taxes, splits, and P&L aggregations.
+
+9. **Hybrid Centralized AI Engine with Strict Deterministic Boundary**
+   - **Decision:** Use deterministic Python/Scikit-learn services (Rules -> Keywords -> `TfidfVectorizer` + `LogisticRegression`, Z-score/IQR + `IsolationForest`, periodicity detection, rolling time-series forecasting, hybrid rule recommender) for all scoring, labels, and numbers; use **Gemini API** exclusively for Pydantic-validated grounded natural-language explanations and the conversational assistant.
+   - **Confidence & Item Ambiguity Policy:** Flag low-confidence predictions (`confidence < 0.70`) as `needs_review = true`, capture user corrections as training/rule feedback, and never assume merchant names identify exact purchased SKUs.
+
+10. **FastAPI WebSockets + Persistent DB Notifications (Zero Email/SMS Dependency)**
+    - **Decision:** Store all alerts/requests in a `notifications` table and stream real-time updates over authenticated FastAPI WebSockets (`/api/v1/ws/notifications`), eliminating SMTP/SMS configuration blockers during local/demo runs.
+
+11. **Synthetic Banking & Simulated Payment Approvals Only**
+    - **Decision:** Restrict ingestion and Parent-Minor approvals strictly to uploaded synthetic CSV/XLSX files, sandbox Account Aggregator mocks, and simulated approval state machines—never connecting live bank credentials or real payment gateways.

@@ -1,0 +1,2 @@
+# Intelligent Financial Management Ecosystem
+Personal, family and small-business finance in one workspace-based platform. Existing implementation is unverified. Start with the audit prompt in PROMPTS.md. Record actual installation, environment variables (names only), database setup, seed, test and run commands after inspecting the repository. Demo mode must clearly label synthetic transactions. See docs for specifications.

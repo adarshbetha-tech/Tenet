@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2026-12-04 — Finalized 4-Workspace Ecosystem Specification & Complete Documentation Suite
+- **Scope:** Documentation-only architecture & backlog alignment for the **4-Workspace Intelligent Financial Management Ecosystem** (`Personal Finance`, `Minor Finance`, `Parent Finance`, `Business Finance`). Zero application source code edited, zero dependencies installed, zero migrations run.
+- **Changed Files:** `README.md`, `AGENTS.md`, `PROMPTS.md`, and all 15 files in `docs/` (`REQUIREMENTS.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `AI_ENGINE.md`, `UI_UX.md`, `SECURITY.md`, `RELIABILITY.md`, `TESTING.md`, `DEMO.md`, `DEPLOYMENT.md`, `TASKS.md`, `PROJECT_STATUS.md`, `DECISIONS.md`, `CHANGELOG.md`).
+- **Key Planning Additions:**
+  - Formalized 4 separate workspaces connected via `parent_minor_links` (multi-minor parent management, configurable approval threshold defaulting to **₹3,000** / `300000` paise).
+  - Defined real-time in-app notification architecture (`FastAPI WebSockets` + persistent `notifications` table, no email/SMS dependency).
+  - Documented centralized AI engine evaluation (`Scikit-learn`, `TF-IDF + Logistic Regression`, `IsolationForest`, Z-score/IQR statistical detection, hybrid rules, rolling time-series forecasting, optional `Gemini API` with `Pydantic` validation, strict separation from deterministic balance math, and `needs_review` uncertainty handling).
+  - Added full Business Finance specs (sales, inventory items/movements, invoicing, P&L analysis, cash-flow forecasting, revenue/profit goals), dependency graph (`T1.1`–`T7.2`), 4-workspace permissions matrix, 5-minute demo script, and sequential implementation prompts.
+
 ### 2026-12-04 — shadcn/ui Base UI Nova Component Installation & `/design-system` Demos
 - **Scope:** Installed all 12 missing shadcn/ui Nova primitives (`table`, `dialog`, `alert-dialog`, `sonner`, `select`, `tabs`, `sheet`, `progress`, `command`, `skeleton`, `calendar`, `tooltip`) plus supporting `textarea` and `input-group` primitives compatible with Next.js `14.2.35`, React `18.3.1`, Tailwind CSS `3.4.14`, `@base-ui/react`, Geist typography, and OKLCH theme variables, and added interactive demos to `/design-system`. No backend files or existing app page designs were modified.
 - **Changed / Added Files:**

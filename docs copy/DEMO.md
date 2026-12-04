@@ -1,0 +1,2 @@
+# Hackathon demo
+Use seeded synthetic INR data and demo roles. Suggested 4-minute flow: show unified dashboard; add personal expense and budget alert; teen submits request and parent approves/rejects; business records invoice and views shortage forecast; demonstrate duplicate detection and failed/retried transaction without double posting. Show actual persistence and explain assumptions. Prepare fallback screenshots only as backup, not as proof of live functionality. Reset seed between demos. Clearly disclose simulated payments and unimplemented features.

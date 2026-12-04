@@ -1,0 +1,3 @@
+# API contract (proposed)
+Adapt routes to existing framework. GET /workspaces; GET/POST /workspaces/:id/transactions; GET/POST /workspaces/:id/budgets; GET/POST /workspaces/:id/goals; GET/POST /workspaces/:id/allowances; POST /workspaces/:id/approvals/:requestId/decision; GET/POST /workspaces/:id/invoices; GET /workspaces/:id/cash-flow; GET /workspaces/:id/insights; POST /workspaces/:id/imports.
+Validate inputs, authenticate and authorize every request. Use pagination, stable error codes, 401/403/404/409/422 as appropriate. Financial writes accept idempotency keys. Approval decisions are atomic and concurrency-safe. Do not expose other workspaces through guessed IDs. Record actual routes, request/response schemas and examples after audit.
