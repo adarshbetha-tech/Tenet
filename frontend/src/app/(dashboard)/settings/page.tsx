@@ -427,15 +427,15 @@ export default function SettingsPage() {
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
             <span>Password Recovery & Email Verification</span>
-            <Badge variant="warning">Planned (P1)</Badge>
+            <Badge variant="warning">Coming Soon</Badge>
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
             <span>Google OAuth Sign-In</span>
-            <Badge variant="warning">Planned (P1)</Badge>
+            <Badge variant="warning">Coming Soon</Badge>
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
             <span>2FA Login Challenge Flow</span>
-            <Badge variant="warning">Planned (P1 / T6.4)</Badge>
+            <Badge variant="warning">Coming Soon</Badge>
           </div>
         </div>
 

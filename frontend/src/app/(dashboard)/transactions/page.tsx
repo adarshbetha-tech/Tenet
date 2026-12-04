@@ -62,7 +62,7 @@ export default function TransactionsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1 text-[11px]">
-            <Clock className="h-3 w-3" /> Statement Import in T2.1
+            <Clock className="h-3 w-3" /> Statement Import Coming Soon
           </Badge>
           <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-1.5">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
@@ -86,7 +86,7 @@ export default function TransactionsPage() {
         <Card className="p-8 text-center space-y-2">
           <p className="text-sm font-medium">No transactions recorded in this workspace</p>
           <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            Transactions are strictly isolated per workspace. Manual ledger entries, UPI CSV/XLSX imports, and AI categorization pipelines will populate here in Phase P0-2 (T2.1–T2.3).
+            Transactions are isolated per workspace. Manual ledger entries, statement imports, and categorization will appear here as activity is recorded.
           </p>
         </Card>
       ) : (

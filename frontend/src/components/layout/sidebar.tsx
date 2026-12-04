@@ -113,11 +113,6 @@ function SidebarInner({
               >
                 <Icon className={cn("h-4 w-4 shrink-0", collapsed ? "mx-auto" : "mr-2.5")} />
                 {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                {!collapsed && item.status === "planned" && !isActive && (
-                  <span className="ml-auto text-[9px] font-mono px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border">
-                    {item.badge || "Soon"}
-                  </span>
-                )}
               </Link>
             );
           })}

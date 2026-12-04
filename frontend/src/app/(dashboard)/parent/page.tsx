@@ -110,7 +110,7 @@ export default function ParentDashboardPage() {
               <ShieldCheck className="h-4 w-4 text-sky-500" />
             </div>
             <p className="text-sm font-semibold">Pending Approval Inbox & WebSockets</p>
-            <p className="text-[11px] text-muted-foreground">Live WS alert stream & atomic approve/reject scheduled in T4.1/T4.2</p>
+            <p className="text-[11px] text-muted-foreground">Live alert stream &amp; approve/reject controls coming soon</p>
           </Card>
         </div>
       )}

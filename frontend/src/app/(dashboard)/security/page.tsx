@@ -83,10 +83,10 @@ export default function SecurityPage() {
             <h2 className="text-sm font-semibold">Two-Factor Authentication (TOTP)</h2>
           </div>
           <p className="text-xs text-muted-foreground">
-            Interactive TOTP QR enrollment and login challenge enforcement are scheduled in Planned P1. Password changes and HttpOnly session revocation are active today.
+            Interactive TOTP QR enrollment and login challenge enforcement are coming soon. Password changes and HttpOnly session revocation are active today.
           </p>
         </div>
-        <Badge variant="outline">Planned P1</Badge>
+        <Badge variant="outline">Coming Soon</Badge>
       </Card>
 
       <Card className="p-5 space-y-3">

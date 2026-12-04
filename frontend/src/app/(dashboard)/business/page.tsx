@@ -78,24 +78,23 @@ export default function BusinessDashboardPage() {
         </Card>
         <Card className="p-5">
           <p className="text-xs text-muted-foreground">Sales & Invoices</p>
-          <p className="text-sm font-semibold mt-1">Scheduled in T5.2</p>
+          <p className="text-sm font-semibold mt-1">Coming Soon</p>
           <Link href="/business/invoices" className="text-xs text-primary inline-flex items-center gap-1 mt-2 hover:underline">
-            View Invoices Roadmap <ArrowRight className="h-3 w-3" />
+            View Invoices <ArrowRight className="h-3 w-3" />
           </Link>
         </Card>
         <Card className="p-5">
           <p className="text-xs text-muted-foreground">Inventory & P&L</p>
-          <p className="text-sm font-semibold mt-1">Scheduled in T5.2</p>
+          <p className="text-sm font-semibold mt-1">Coming Soon</p>
           <Link href="/business/profit-loss" className="text-xs text-primary inline-flex items-center gap-1 mt-2 hover:underline">
-            View P&L Roadmap <ArrowRight className="h-3 w-3" />
+            View P&L <ArrowRight className="h-3 w-3" />
           </Link>
         </Card>
       </div>
 
       <Card className="p-6 space-y-2 border-dashed">
-        <Badge variant="outline">Isolated Business Workspace Active</Badge>
         <p className="text-xs text-muted-foreground leading-relaxed">
-          All business sales, inventory movements, GST invoices, and cash-flow calculations run strictly isolated inside this workspace. Full operational Business ERP endpoints (Sales, Inventory, Invoices, P&amp;L) ship in Phase P0-5 (T5.1–T5.2).
+          All business sales, inventory movements, GST invoices, and cash-flow calculations run isolated inside this workspace. Full operational Business ERP endpoints are coming soon.
         </p>
       </Card>
     </div>

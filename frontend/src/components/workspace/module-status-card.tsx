@@ -20,7 +20,7 @@ export function WorkspaceModulePage({
   title: string;
   description: string;
   allowedWorkspaces: WorkspaceType[];
-  scheduledTask: string;
+  scheduledTask?: string;
   plannedCapabilities: string[];
 }) {
   const { activeWorkspace } = useAuth();
@@ -55,7 +55,7 @@ export function WorkspaceModulePage({
           <div className="flex items-center gap-2 mb-1">
             <Badge variant="warning" className="gap-1">
               <Clock className="h-3 w-3" />
-              Scheduled in {scheduledTask}
+              Coming Soon
             </Badge>
             {activeWorkspace && (
               <Badge variant="outline" className="font-mono text-[10px]">
@@ -74,9 +74,9 @@ export function WorkspaceModulePage({
       </div>
 
       <Card className="p-6 space-y-4">
-        <h2 className="text-sm font-semibold">Implementation Status — Transparent Roadmap</h2>
+        <h2 className="text-sm font-semibold">Module Status</h2>
         <p className="text-xs text-muted-foreground leading-relaxed">
-          Navigation, authentication, and workspace authorization are active. To avoid displaying fabricated figures, live financial records for this module will populate once <strong>{scheduledTask}</strong> connects the corresponding persistence & calculation services.
+          Navigation, authentication, and workspace authorization are active. Live financial records for this module will populate here once connected.
         </p>
         <div className="space-y-2 pt-1">
           <p className="text-[11px] font-mono uppercase text-muted-foreground">

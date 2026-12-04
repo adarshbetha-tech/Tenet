@@ -46,7 +46,7 @@ export default function CategoriesPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1 text-[11px]">
-            <Clock className="h-3 w-3" /> Hybrid ML + Rule Workbench in T2.2
+            <Clock className="h-3 w-3" /> Rule Workbench Coming Soon
           </Badge>
           <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-1.5">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
@@ -60,7 +60,7 @@ export default function CategoriesPage() {
         <Card className="p-8 text-center space-y-2">
           <p className="text-sm font-medium">No custom categories created yet</p>
           <p className="text-xs text-muted-foreground">
-            Interactive rule-first categorization & TF-IDF/LinearSVC override controls will be enabled in T2.2.
+            Interactive rule-first categorization and override controls are coming soon.
           </p>
         </Card>
       ) : (

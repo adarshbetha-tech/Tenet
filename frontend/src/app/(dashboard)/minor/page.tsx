@@ -117,7 +117,7 @@ export default function MinorDashboardPage() {
             <p className="text-2xl font-bold font-mono tabular-nums">
               {activeLink ? formatINR(Number(activeLink.approval_threshold_minor ?? 300000) / 100) : "₹3,000.00 (Default)"}
             </p>
-            <p className="text-[11px] text-muted-foreground">Requests above threshold require Parent approval (T4.2)</p>
+            <p className="text-[11px] text-muted-foreground">Requests above threshold require Parent approval</p>
           </Card>
         </div>
       )}
