@@ -21,7 +21,22 @@
 
 `TopBar` (`frontend/src/components/layout/topbar.tsx`) currently exposes a local mock switcher (`Personal`, `Parent`, `Teen`, `Business`). In **`P0-1` (`T1.3`)**, this becomes a **server-backed Workspace Switcher** bound to `/api/v1/workspaces` (displaying `Personal Finance`, `Minor Finance`, `Parent Finance`, `Business Finance`), updating navigation items dynamically by workspace type while keeping persistent access to **Notification Bell Drawer (`Sheet`)**, **Global Command Palette (`Command` / `Cmd+K`)**, and **AI Financial Assistant Drawer (`Sheet`)**.
 
-### Dedicated Workspace Views (Routes Plan)
+### Public, Error & Common Application Routes
+- **Public & Entry:** `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`, `/onboarding`, `/select-workspace`, `/about`, `/privacy`, `/terms`, `/help`, plus custom `not-found.tsx` (404) and `error.tsx`.
+- **TopBar & Profile Controls:** Global search (`Cmd+K`), Notification bell drawer (`Sheet`) with unread count badge, Appearance (`Light`, `Dark`, `System`) & currency/language preferences, Workspace Switcher (`/select-workspace` + dropdown), and Profile dropdown (Profile management, Change Password, Security, Privacy, Help & Support, Logout).
+
+### Dedicated Workspace Navigation Trees (Role-Aware)
+1. **Personal Finance (`personal`):**
+   `Dashboard` · `Accounts` · `Transactions` · `Expense Analysis` · `Budgets` · `Financial Goals` · `AI Insights` · `Recommendations` · `Unusual Spending` · `Subscriptions` · `Forecasts` · `AI Assistant`
+2. **Minor Finance (`minor`):**
+   `Dashboard` · `My Account` · `My Allowance` · `Transactions` · `Spending Limits` · `Savings Goals` · `Approval Requests` · `AI Insights` · `Recommendations` · `Financial Learning` · `Linked Parent` · `AI Assistant`
+   *(Parent configuration/approval controls are hidden and blocked server-side.)*
+3. **Parent Finance (`parent`):**
+   `Dashboard` · `Accounts` · `Linked Minors` · `Manage Allowances` · `Minor Transactions` · `Spending Controls` · `Unusual Spending` · `Pending Approvals` · `Spending Analytics` · `Financial Goals` · `AI Insights` · `Recommendations` · `AI Assistant`
+4. **Business Finance (`business`):**
+   `Dashboard` · `Business Accounts` · `Transactions` · `Sales` · `Inventory` · `Invoices` · `Customers` · `Profit and Loss` · `Cash Flow` · `Business Goals` · `Unusual Expenses` · `AI Insights` · `Recommendations` · `AI Assistant`
+
+### Primary Workspace Flow Modules (Existing Routes Evolving with Backend Integration)
 1. **Personal Finance (`/dashboard`, `/transactions`, `/import`, `/categories`, `/budgets`, `/insights`):**
    - Net worth & multi-account summary, **Financial Health Score card (0–100)** with clickable explanation popover, category budgets (`BudgetBar` / `Progress`), savings goals, recurring subscriptions, and Recharts cash-flow forecast with confidence band + What-If slider.
    - Transactions ledger supports inline category review badge (**Needs Review** when confidence `< 0.70`), manual category correction, split transaction `Dialog`, anomaly reason `Tooltip`, and duplicate alerts.

@@ -1,6 +1,6 @@
 # Implementation Dependency Graph & Prioritized Backlog (`docs/TASKS.md`)
 
-**Last Updated:** 2026-12-04 (Finalized 4-Workspace Ecosystem Backlog — Documentation Phase Only)  
+**Last Updated:** 2026-12-04 (Completed `T1.1` & `T1.2`; awaiting review before `T1.3`)  
 **WIP Limit:** Work one vertical slice at a time; never mark `[x]` without running `tsc --noEmit`, `npm run lint`, `npm run build`, `compileall`, and `pytest`.
 
 ---
@@ -54,14 +54,14 @@ flowchart TD
 
 ---
 
-## 3. P0-1: 4-Workspace Schema, Migrations, RBAC & Auth Foundation *(Recommended Starting Point)*
+## 3. P0-1: 4-Workspace Schema, Migrations, RBAC & Auth Foundation *(T1.1–T1.2 Complete; T1.3 Next)*
 
-- [ ] **T1.1** Initialize Alembic & design the 4-workspace exact-money schema. **(Priority: P0)**  
-  - **Acceptance Criteria:** `alembic.ini` + `backend/alembic/` configured for SQLite & Postgres; models & initial migration add `workspaces` (`personal`, `minor`, `parent`, `business`), `workspace_memberships`, `parent_minor_links` (`approval_threshold_minor` default `300000` = ₹3,000), `ledger_entries`, `idempotency_keys`, `notifications`, `approval_requests`, `business_sales`, `inventory_items`, `inventory_movements`, `business_invoices`, `ai_recommendations`, `ai_chat_sessions/messages`; all money fields use `BigInteger` paise + `currency`; `alembic upgrade head` and `downgrade -1` pass cleanly.
-- [ ] **T1.2** Harden Authentication, Server-Side RBAC & Parent–Minor Link Authorization. **(Priority: P0)**  
-  - **Acceptance Criteria:** Fail startup if production `SECRET_KEY` uses dev fallback; disallow client-controlled roles in `/auth/register` & `/settings/profile`; enforce `require_workspace_member`, `require_workspace_role`, and `require_linked_parent` across all routers (including `/categories`, `/demo`, and `/ws/notifications`); cross-workspace & minor self-approval attempts return `403`/`404` in integration tests.
-- [ ] **T1.3** Build Frontend Auth (`/login`, `/register`), Typed API Client & 4-Workspace Switcher. **(Priority: P0)**  
-  - **Acceptance Criteria:** Typed API fetch wrapper with JWT + refresh & `Idempotency-Key` support; `/login` & `/register` pages; `TopBar` loads real user workspaces (`Personal`, `Minor`, `Parent`, `Business`) from `/api/v1/workspaces`; unauthenticated dashboard access redirects cleanly.
+- [x] **T1.1** Initialize Alembic & design the 4-workspace exact-money schema. **(Priority: P0)**  
+  - **Acceptance Criteria:** `alembic.ini` + `backend/alembic/` configured for SQLite (`render_as_batch=True`) & Postgres; `0001_round0_baseline` + `0002_four_ws_money` add `workspaces` (`personal`, `minor`, `parent`, `business`), `workspace_memberships`, `parent_minor_links` (`approval_threshold_minor` default `300000` = ₹3,000), `ledger_entries`, `goal_contributions`, `idempotency_keys`, `notifications`, `revoked_tokens`, `approval_requests`, `business_sales`, `inventory_items`, `inventory_movements`, `business_invoices`, `business_invoice_items`; all money fields use `BigInteger` paise + `Decimal` (`app/core/money.py`); `alembic upgrade head` & `downgrade 0001_round0_baseline` pass while preserving existing records. *(Evidence: `test_workspaces_rbac_db.py::test_alembic_migration_preserves_existing_records`, `upi_smart.db` migrated cleanly.)*
+- [x] **T1.2** Harden Authentication, Server-Side RBAC & Parent–Minor Link Authorization. **(Priority: P0)**  
+  - **Acceptance Criteria:** Fail startup if production `SECRET_KEY` uses dev fallback (`core/config.py`); disallow client-controlled roles in `/auth/register` & `/settings/profile`; enforce `get_active_workspace_context`, `require_workspace_role`, and `require_linked_parent` across routers (including `/workspaces`, `/categories`, `/demo`, `/notifications`, `/transactions`, `/ingest` with Razorpay HMAC check); logout `jti` token revocation (`revoked_tokens`); cross-workspace & minor self-approval/config escalation return `403`/`401` in DB integration tests. *(Evidence: `30 passed` in `pytest -v`, `test_workspaces_rbac_db.py`.)*
+- [ ] **T1.3** Build Frontend Auth (`/login`, `/register`, logout), Public Routes, Typed API Client & Role-Aware 4-Workspace Navigation. **(Priority: P0)**  
+  - **Acceptance Criteria:** Shared typed API client with JWT/HttpOnly-session & refresh handling, `Idempotency-Key` helper, and `401` expiry redirect; `/login` & `/register` with password visibility toggle, strength rules, confirm password, loading/error states, and real logout session invalidation (`/auth/logout` + `/auth/change-password`); `/select-workspace` + server-backed `TopBar` Workspace Switcher across Personal/Minor/Parent/Business; role-aware `Sidebar` showing authorized workspace items (`Personal`, `Minor`, `Parent`, `Business`), Profile dropdown, Light/Dark/System theme preferences, custom `404`/`error` pages, and static informational routes (`/about`, `/privacy`, `/terms`, `/help`) plus clearly marked placeholder stubs for later `/forgot-password` & `/reset-password`; zero fake unauthenticated dashboard bypass.
 
 ---
 

@@ -1,65 +1,86 @@
-from datetime import datetime, timedelta
-from typing import List, Dict, Any
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import update
 
-from app.api.deps import get_current_user
-from app.models.entities import User
+from app.api.deps import WorkspaceContext, get_active_workspace_context
+from app.db.session import get_db
+from app.models.entities import Notification
 
 router = APIRouter(prefix="/notifications", tags=["In-App Notifications"])
 
-class NotificationItem(BaseModel):
-    id: str
-    type: str # budget_alert, anomaly_flag, family_approval, forecast_warning
-    title: str
-    message: str
-    severity: str # info, warning, danger, success
-    time_ago: str
-    is_read: bool
 
 @router.get("/")
-async def list_notifications(current_user: User = Depends(get_current_user)):
-    """
-    Returns live in-app notifications for:
-    - 80% & 100% budget threshold breaches
-    - Teen spending approval requests
-    - High-deviation anomaly flags
-    - Shortage warnings
-    """
+async def list_notifications(
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns persisted notifications scoped strictly to the authorized user & workspace."""
+    rows = (
+        await db.execute(
+            select(Notification)
+            .where(
+                Notification.workspace_id == ctx.workspace.id,
+                Notification.recipient_user_id == ctx.user.id,
+            )
+            .order_by(Notification.created_at.desc())
+            .limit(50)
+        )
+    ).scalars().all()
     return [
         {
-            "id": "notif_1",
-            "type": "budget_alert",
-            "title": "Budget Alert: Food & Dining at 85%",
-            "message": "You have spent ₹12,800 of your ₹15,000 monthly limit.",
-            "severity": "warning",
-            "time_ago": "2 hours ago",
-            "is_read": False,
-        },
-        {
-            "id": "notif_2",
-            "type": "family_approval",
-            "title": "Teen Purchase Request",
-            "message": "Ananya requested approval for ₹2,499 at Converse Store.",
-            "severity": "info",
-            "time_ago": "3 hours ago",
-            "is_read": False,
-        },
-        {
-            "id": "notif_3",
-            "type": "anomaly_flag",
-            "title": "Duplicate UPI Ref Detected",
-            "message": "Duplicate UPI RRN 432190882001 was skipped in SBI statement import.",
-            "severity": "danger",
-            "time_ago": "Yesterday",
-            "is_read": True,
-        },
+            "id": n.id,
+            "workspace_id": n.workspace_id,
+            "type": n.type,
+            "title": n.title,
+            "message": n.message,
+            "severity": n.severity,
+            "action_url": n.action_url,
+            "is_read": n.is_read,
+            "created_at": n.created_at.isoformat(),
+        }
+        for n in rows
     ]
 
+
 @router.post("/{notification_id}/read")
-async def mark_notification_read(notification_id: str, current_user: User = Depends(get_current_user)):
+async def mark_notification_read(
+    notification_id: str,
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    notif = (
+        await db.execute(
+            select(Notification).where(
+                Notification.id == notification_id,
+                Notification.workspace_id == ctx.workspace.id,
+                Notification.recipient_user_id == ctx.user.id,
+            )
+        )
+    ).scalars().first()
+    if not notif:
+        raise HTTPException(status_code=404, detail="Notification not found")
+
+    notif.is_read = True
+    notif.read_at = datetime.now(timezone.utc)
+    await db.commit()
     return {"success": True, "id": notification_id}
 
+
 @router.post("/read-all")
-async def mark_all_notifications_read(current_user: User = Depends(get_current_user)):
+async def mark_all_notifications_read(
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    await db.execute(
+        update(Notification)
+        .where(
+            Notification.workspace_id == ctx.workspace.id,
+            Notification.recipient_user_id == ctx.user.id,
+            Notification.is_read == False,
+        )
+        .values(is_read=True, read_at=datetime.now(timezone.utc))
+    )
+    await db.commit()
     return {"success": True, "message": "All notifications marked as read."}

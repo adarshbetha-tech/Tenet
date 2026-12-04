@@ -22,19 +22,22 @@
 
 ---
 
-## Finalized Target Architecture Decisions (4-Workspace Ecosystem — Approved for Planning)
+## Accepted Implementation Decisions (`T1.1` & `T1.2` — Implemented 2026-12-04)
 
-6. **Four Separate Financial Workspaces (`personal`, `minor`, `parent`, `business`)**
-   - **Decision:** Replace the earlier 3-workspace draft (`personal`, `family`, `business`) with **4 explicit workspace types** (`personal`, `minor`, `parent`, `business`), connected via a dedicated `parent_minor_links` table rather than merging parent and minor accounts into a single `family` container.
-   - **Rationale:** Matches distinct user journeys, dashboards, financial education needs, and multi-minor oversight. Allows one Parent workspace to supervise multiple linked Minor workspaces while keeping Personal and Parent balances cleanly separated.
+6. **Four Separate Financial Workspaces (`personal`, `minor`, `parent`, `business`) & Pending-Accept `parent_minor_links`**
+   - **Decision:** Implemented 4 explicit `Workspace` types + `WorkspaceMembership` + `ParentMinorLink` with `approval_threshold_minor = 300000` paise (**₹3,000**) default. Parent–Minor links start as `link_status = "pending"` and become `"active"` only when the target Minor workspace accepts.
+   - **Rationale:** Prevents IDOR attacks where a Parent guesses an arbitrary `minor_workspace_id` and immediately views another child's balance/transactions without minor authorization.
 
-7. **Configurable ₹3,000 Minor Approval Threshold**
-   - **Decision:** Model `approval_threshold_minor` per `parent_minor_links` record stored as integer paise, initialized to **`300000` (₹3,000)** for the hackathon demonstration, while enforcing `merchant_blocklist` and `spending_limit_minor` rules server-side.
-   - **Rationale:** Prevents hardcoding rules while giving judges an immediately demonstrable restricted transaction threshold.
+7. **Two-Step Reversible Alembic Migrations (`0001_round0_baseline` -> `0002_four_ws_money`)**
+   - **Decision:** Created `0001_round0_baseline` + `0002_four_ws_money` using SQLAlchemy `batch_alter_table(..., recreate="always")` for SQLite compatibility + Postgres support, exact Python `Decimal` `ROUND_HALF_UP` conversion to `BigInteger` paise (`core/money.py`), and `init_db()` guard skipping `create_all` whenever `alembic_version` or tables already exist.
+   - **Rationale:** Preserves existing SQLite records (`demo@upismart.in`, categories, accounts, transactions) cleanly while enabling clean `upgrade head` and reversible `downgrade` on fresh or pre-existing DBs.
 
-8. **Integer Minor Units (`BigInteger` Paise) Across All Financial Domains**
-   - **Decision:** Migrate all monetary fields (transactions, accounts, ledger entries, budgets, goals, allowances, sales, inventory costs, invoices) from binary `Float` to `BigInteger` minor units (`paise`) + explicit `currency` (`"INR"`).
-   - **Rationale:** Eliminates IEEE-754 floating-point drift across balances, GST taxes, splits, and P&L aggregations.
+8. **Server-Side Workspace Guards & Token Revocation (`revoked_tokens`)**
+   - **Decision:** Added `jti` claims to JWTs checked against `revoked_tokens` on every request (`POST /auth/logout`), enforced `get_active_workspace_context` / `require_workspace_role` / `require_linked_parent` server-side in `deps.py`, blocked role assignment in `/auth/register` and `/settings/profile` (`403`), gated `/demo/seed`, and enforced `HMAC-SHA256` on `/ingest/webhook/razorpay`.
+
+---
+
+## Target Architecture Decisions (Scheduled `T1.3`–`T6.x`)
 
 9. **Hybrid Centralized AI Engine with Strict Deterministic Boundary**
    - **Decision:** Use deterministic Python/Scikit-learn services (Rules -> Keywords -> `TfidfVectorizer` + `LogisticRegression`, Z-score/IQR + `IsolationForest`, periodicity detection, rolling time-series forecasting, hybrid rule recommender) for all scoring, labels, and numbers; use **Gemini API** exclusively for Pydantic-validated grounded natural-language explanations and the conversational assistant.

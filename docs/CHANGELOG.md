@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### 2026-12-04 — Phase `P0-1`: Tasks `T1.1` & `T1.2` (4-Workspace DB Foundation, Alembic & Server-Side RBAC)
+- **Scope:** Implemented Tasks `T1.1` and `T1.2` on branch `feature/p0-1-database-rbac` (branched from `main` at `34a2a8d`) after backing up `backend/upi_smart.db`. Added Alembic migrations, 4-workspace & `BigInteger` minor-unit schema, exact `Decimal` money utilities, server-side workspace/parent-minor RBAC guards, and real DB integration tests. Left `frontend/` and later features (`T1.3`–`T7.x`) untouched for review.
+- **Changed / Added Code Files:**
+  - `backend/app/core/money.py`: Added `rupees_to_paise`, `paise_to_rupees_decimal`, `paise_to_rupees`, `apply_bps` (`Decimal` `ROUND_HALF_UP`), and `DEFAULT_APPROVAL_THRESHOLD_MINOR = 300000`.
+  - `backend/app/core/config.py`, `backend/app/core/security.py`: Enforced production `SECRET_KEY` validator and added unique JWT `jti` claims + UTC timestamps.
+  - `backend/app/models/entities.py`: Expanded ORM with `Workspace`, `WorkspaceMembership`, `ParentMinorLink`, `LedgerEntry`, `GoalContribution`, `InventoryItem`, `InventoryMovement`, `BusinessSale`, `BusinessInvoiceItem`, `IdempotencyKey`, `Notification`, `RevokedToken`, plus `BigInteger` paise money columns and DB check/unique constraints.
+  - `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/script.py.mako`, `backend/alembic/versions/0001_round0_baseline.py`, `backend/alembic/versions/0002_four_ws_money.py`: Implemented SQLite & Postgres reversible migrations preserving Round 0 records.
+  - `backend/app/db/init_db.py`: Skips `Base.metadata.create_all` when Alembic manages schema; seeds system categories (`monthly_budget_minor`) + `demo@upismart.in` personal workspace.
+  - `backend/app/api/deps.py`, `backend/app/api/v1/workspaces.py`, `backend/app/main.py`: Implemented `get_active_workspace_context`, `require_workspace_role`, `require_linked_parent`, `/workspaces/*` & `/parent/links` endpoints.
+  - `backend/app/api/v1/{auth,settings,categories,demo,transactions,budgets,dashboard,ingest,insights,family,business,security,notifications}.py`: Hardened RBAC, blocked `/auth/register` & `/settings/profile` role escalation (`403`), added `/auth/logout` token revocation, guarded `/categories/`, `/demo/seed`, `/notifications/`, `/ingest/webhook/razorpay` (HMAC-SHA256), enforced real `pyotp` checks in `/security/2fa/*`, and converted monetary operations to minor units.
+  - `backend/tests/test_workspaces_rbac_db.py`: Added 7 database integration, RBAC, isolation, exact-money, DB-constraint, and Alembic preservation tests.
+- **Verification:** `compileall` (exit 0), `pytest -v` (**30 passed**, exit 0), `TestClient(app)` (`/health` 200, `/api/v1/ping` 200, `/openapi.json` 200 with 72 paths), fresh & legacy DB `alembic upgrade head` + `downgrade 0001_round0_baseline` (exit 0, preserved `demo@upismart.in`, 15 categories, and `14582000` paise account balance).
+
 ### 2026-12-04 — Finalized 4-Workspace Ecosystem Specification & Complete Documentation Suite
 - **Scope:** Documentation-only architecture & backlog alignment for the **4-Workspace Intelligent Financial Management Ecosystem** (`Personal Finance`, `Minor Finance`, `Parent Finance`, `Business Finance`). Zero application source code edited, zero dependencies installed, zero migrations run.
 - **Changed Files:** `README.md`, `AGENTS.md`, `PROMPTS.md`, and all 15 files in `docs/` (`REQUIREMENTS.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `AI_ENGINE.md`, `UI_UX.md`, `SECURITY.md`, `RELIABILITY.md`, `TESTING.md`, `DEMO.md`, `DEPLOYMENT.md`, `TASKS.md`, `PROJECT_STATUS.md`, `DECISIONS.md`, `CHANGELOG.md`).

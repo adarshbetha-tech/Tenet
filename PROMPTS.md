@@ -13,12 +13,12 @@ Read `AGENTS.md`, `docs/DATABASE.md`, `docs/SECURITY.md`, `docs/ARCHITECTURE.md`
 
 ---
 
-## Prompt 2 — P0-1: Frontend Auth, Typed API Client & 4-Workspace Switcher (`T1.3`)
-Read `AGENTS.md`, `docs/API.md`, `docs/UI_UX.md`, and `docs/TASKS.md`. Implement `T1.3` using the stabilized Nova UI primitives:
-1. Create a typed frontend API client (`frontend/src/lib/api.ts`) configured with `NEXT_PUBLIC_API_URL`, JWT bearer/refresh handling, and `Idempotency-Key` generation.
-2. Build `/login` and `/register` pages (`frontend/src/app/(auth)/`) and protect dashboard routes.
-3. Update `TopBar` & `Sidebar` so the workspace switcher loads real authorized workspaces (`Personal Finance`, `Minor Finance`, `Parent Finance`, `Business Finance`) from `/api/v1/workspaces` and renders only role-appropriate navigation links.
-4. Verify `tsc --noEmit`, `npm run lint`, `npm run build`, and live SSR HTTP 200 checks.
+## Prompt 2 — P0-1: Frontend Auth, Public Routes, Typed API Client & 4-Workspace Navigation (`T1.3`)
+Read `AGENTS.md`, `docs/API.md`, `docs/UI_UX.md`, `docs/REQUIREMENTS.md`, and `docs/TASKS.md`. Verify `T1.1` and `T1.2` are complete first, then implement `T1.3` using stabilized Nova UI primitives:
+1. Create a typed frontend API client (`frontend/src/lib/api.ts`) with `NEXT_PUBLIC_API_URL`, persistent session/token handling, automatic session-expiry handling, server-backed logout invalidation (`/auth/logout`), and `Idempotency-Key` generation.
+2. Implement `/login` and `/register` (password visibility toggle, strength check, confirm password, loading & error states), `/select-workspace`, protected dashboard routing across page refreshes, Profile dropdown (with Change Password, Appearance Light/Dark/System, Currency/Language prefs, Logout), custom `not-found.tsx` / `error.tsx`, and informational/planned pages (`/about`, `/privacy`, `/terms`, `/help`, `/forgot-password`, `/reset-password`).
+3. Update `TopBar` & `Sidebar` so workspace selection loads real authorized workspaces (`Personal Finance`, `Minor Finance`, `Parent Finance`, `Business Finance`) from `/api/v1/workspaces` and renders role-aware workspace navigation (`Personal`, `Minor`, `Parent`, `Business`), marking unimplemented feature destinations honestly without fake data.
+4. Verify registration, login, invalid credentials, protected route redirect, refresh persistence, logout invalidation, workspace switching, mobile layout, light/dark themes, `tsc --noEmit`, `npm run lint`, `npm run build`, and live checks.
 
 ---
 

@@ -1,18 +1,17 @@
 # Database Entity Relationship Design (`docs/DATABASE.md`)
 
-**Last Updated:** 2026-12-04 (Finalized 4-Workspace Target Schema vs. Current Baseline)
+**Last Updated:** 2026-12-04 (`T1.1` Implemented: Alembic + 4-Workspace Schema + `BigInteger` Paise)
 
 ---
 
-## 1. Existing Schema Inventory (`backend/app/models/entities.py`)
+## 1. Current Schema & Migration Implementation (`T1.1`)
 
-The current Round 0 ORM defines **15 tables** created via `Base.metadata.create_all()` (no Alembic revisions exist yet):
-- **Implemented & queried (personal scope):** `users`, `accounts`, `categories` (global, not workspace-scoped), `raw_ingests`, `transactions`, `merchant_rules`, `budgets`, `goals`, `recurring_items`, `audit_log`.
-- **Defined in ORM, not wired into APIs (`family.py`/`business.py` return mocks):** `families`, `family_members`, `approval_requests`, `business_parties`, `business_invoices`.
-- **Critical Baseline Deficiencies:**
-  1. Monetary amounts use binary `Float` rather than integer minor units (`BigInteger` paise).
-  2. No `workspaces` or `workspace_memberships` tables exist; ownership relies on `User.role` and `user_id`.
-  3. No `parent_minor_links`, `notifications`, `idempotency_keys`, `ledger_entries`, `goal_contributions`, `business_sales`, `inventory_items`, `inventory_movements`, `ai_recommendations`, `ai_chat_sessions`, `ai_chat_messages`, or `outbox_events` tables exist.
+- **Alembic Initialized (`backend/alembic.ini`, `backend/alembic/env.py`):** Supports both SQLite (`render_as_batch=True`) and PostgreSQL. `init_db()` detects `alembic_version` / existing tables and skips conflicting `Base.metadata.create_all()` calls.
+- **Revisions Implemented & Tested (`0001_round0_baseline` -> `0002_four_ws_money`):**
+  - **Core 4-Workspace & Identity Tables (Implemented in `entities.py`):** `users`, `workspaces` (`personal`, `minor`, `parent`, `business`), `workspace_memberships`, `parent_minor_links` (`approval_threshold_minor` default `300000` = ₹3,000), `revoked_tokens`.
+  - **Ledger & Finance Tables (Migrated to `BigInteger` paise + `workspace_id`):** `accounts` (`available_balance_minor`, `posted_balance_minor`), `categories`, `raw_ingests`, `transactions` (`amount_minor`, `direction`, `currency`, `balance_after_minor`, `needs_review`, `explanation_text`, `flag_type`, `idempotency_key`), `ledger_entries`, `merchant_rules`, `budgets`, `goals`, `goal_contributions`, `recurring_items`.
+  - **Parent–Minor & Business Tables:** `approval_requests`, `business_parties`, `business_sales`, `inventory_items`, `inventory_movements`, `business_invoices`, `business_invoice_items`, `idempotency_keys`, `notifications`, `audit_log` (plus legacy `families`/`family_members` preserved cleanly).
+- **Still Planned for Later AI Slices (`T6.x`):** `ai_recommendations`, `ai_chat_sessions`, `ai_chat_messages`, and `outbox_events` (not yet added to `entities.py`).
 
 ---
 

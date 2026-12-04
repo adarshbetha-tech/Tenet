@@ -20,22 +20,22 @@
 
 ---
 
-## 2. Critical Security Fixes Required from Baseline (`T1.2`)
+## 2. Security Controls Status (`T1.2` Hardened vs. Remaining `P1` Items)
 
-1. **Remove Client Role Trust (`auth.py`, `settings.py`):**
-   - `POST /auth/register` and `PATCH /settings/profile` currently accept/mutate `User.role` directly from request JSON. Replace with workspace-scoped membership roles provisioned server-side; reject privileged role parameters with `403`/`422`.
-2. **Require Auth & Workspace Membership Everywhere:**
-   - Guard all domain endpoints (including `categories.py` and `demo.py`) with JWT auth (`get_current_user`) + `require_workspace_member(workspace_id)`. Never return another tenant's resource when an arbitrary UUID is guessed (`403`/`404`).
-   - Protect `WS /api/v1/ws/notifications` with validated JWT on WebSocket handshake before accepting the socket into a workspace room.
-3. **Remove Hardcoded `SECRET_KEY` Fallback in Production (`core/config.py`, `docker-compose.yml`):**
-   - Fail startup cleanly when `ENVIRONMENT=production` and `SECRET_KEY` is missing or equals the dev placeholder.
-4. **Implement Real `pyotp` 2FA (`security.py`):**
-   - Replace hardcoded `"JBSWY3DPEHPK3PXP"` and no-op verification (`TOTP.verify()` check missing) with per-user encrypted/persisted secrets, real `pyotp.TOTP(secret).verify(code, valid_window=1)`, and 2FA challenge support in `/auth/login`.
-5. **Webhook HMAC Verification (`ingest.py`):**
-   - `/ingest/webhook/razorpay` currently trusts unsigned payloads and attributes them to the first DB user. Require `X-Razorpay-Signature` HMAC-SHA256 verification and explicit tenant/workspace mapping (or mark sandbox-only with non-production guard).
-6. **DPDP Data Portability & Full Erasure (`security.py`):**
-   - Expand `/export-data` to export all workspace entities owned by the user (respecting soft deletes).
-   - Fix `/delete-account-purge` so account erasure cascades/anonymizes across transactions, raw ingests, accounts, notifications, AI chat history, and memberships without violating audit integrity.
+1. **Client Role Trust Removed (`auth.py`, `settings.py` — Fixed & Tested in `T1.2`):**
+   - `POST /auth/register` rejects non-`"personal"` role requests with `403 Forbidden`; `PATCH /settings/profile` rejects `role` modification with `403 Forbidden`.
+2. **Auth, Workspace Membership & Parent–Minor Guards Enforced (`deps.py`, `workspaces.py` — Fixed & Tested in `T1.2`):**
+   - All domain routers (including `categories.py`, `demo.py`, `notifications.py`, `family.py`, `business.py`) require JWT auth (`get_current_user` checking `revoked_tokens` `jti` on `/auth/logout`) and active `WorkspaceMembership` verification (`get_active_workspace_context` / `require_workspace_role`).
+   - `require_linked_parent` permits Parent monitoring & limit updates ONLY over explicitly accepted **`active`** `parent_minor_links` (`pending`/`revoked`/unrelated minors/personal/business targets return `403`).
+   - Still pending (`T4.1`): `WS /api/v1/ws/notifications` handshake authentication.
+3. **Production `SECRET_KEY` Startup Validation (`core/config.py` — Fixed in `T1.2`):**
+   - `Settings` validator rejects startup when `ENVIRONMENT=production` with missing, short, or fallback `SECRET_KEY`. *(Docker Compose placeholder env replacement remains a deployment check.)*
+4. **TOTP 2FA (`security.py` — Partially Hardened in `T1.2`, `/login` challenge in `T6.4`):**
+   - `/security/2fa/setup` & `/verify` now generate `pyotp.random_base32()` and validate with `pyotp.TOTP(...).verify()`; `/auth/login` TOTP step-up challenge & UI flow remain pending `T6.4`.
+5. **Webhook HMAC Verification (`ingest.py` — Fixed & Tested in `T1.2`):**
+   - `/ingest/webhook/razorpay` verifies `X-Razorpay-Signature` via `HMAC-SHA256` against `RAZORPAY_WEBHOOK_SECRET` and requires an explicit active `business` `workspace_id`.
+6. **DPDP Data Portability & Full Erasure (`security.py` — Pending Full Cascade in `T6.4`):**
+   - `/export-data` scopes exports strictly by `workspace_id` and non-deleted minor-unit rows; full multi-table cascade erasure remains scheduled in `T6.4`.
 
 ---
 

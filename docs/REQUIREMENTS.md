@@ -81,7 +81,17 @@ Build a unified, AI-powered **Intelligent Financial Management Ecosystem** suppo
   - Business end-to-end: accounts, sales, inventory items/movements, invoice generation & mark-paid, deterministic P&L, cash-flow forecast, revenue/profit goals.
 - **P1 (Intelligence Polish & Richer Experiences):**
   - Conversational AI Financial Assistant (`Gemini API` with Pydantic structured output & deterministic fallback).
+  - Password recovery (`/forgot-password`, `/reset-password`), email verification, Google OAuth, and real `pyotp` 2FA enforcement.
   - Minor financial education modules, goal planning optimizer, richer PDF statement parsing (`pdfplumber`), full DPDP export/erasure automation, WCAG mobile & keyboard pass.
+
+---
+
+## 2.6 Public Routes, Authentication & Workspace Navigation Requirements
+
+- **Public & Utility Routes:** `/`, `/login`, `/register`, `/forgot-password` (planned `P1` UI/flow), `/reset-password` (planned `P1`), `/onboarding`, `/select-workspace`, `/about`, `/privacy`, `/terms`, `/help`, plus custom Next.js `not-found.tsx` (404) and `error.tsx`.
+- **Authentication & Session Lifecycle (`T1.3`):** Email/password registration & login connected to FastAPI (`/api/v1/auth/*`), password visibility toggle, password strength & confirm-password validation, persistent sessions across refresh, session expiry handling, protected dashboard routes, and server-side logout/session revocation (`POST /api/v1/auth/logout` token/session invalidation). Password reset, email verification, Google OAuth, and 2FA must never be simulated as live production flows before backend support exists.
+- **Common App Controls:** Global search (`Cmd+K`), persistent unread notification center, profile dropdown (profile settings, change password, security, privacy, theme/appearance Light/Dark/System, currency & language preferences), workspace switcher, import/export, help, and logout.
+- **Role-Aware Navigation per Workspace:** Every workspace exposes only routes/items authorized for that workspace type (see [UI_UX.md](UI_UX.md)). Unfinished sections must clearly state their status and never fake completion with non-functional buttons.
 - **P2 (Deferred / Post-Hackathon):**
   - Asynchronous outbox/Celery workers, multi-currency FX conversion tables, CSV/PDF custom report templates, real Account Aggregator / RBI-licensed integration hooks (explicitly out of prototype scope).
 

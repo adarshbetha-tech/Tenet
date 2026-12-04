@@ -1,42 +1,43 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
 
+from app.api.v1.auth import router as auth_router
+from app.api.v1.budgets import router as budgets_router
+from app.api.v1.business import router as business_router
+from app.api.v1.categories import router as categories_router
+from app.api.v1.dashboard import router as dashboard_router
+from app.api.v1.demo import router as demo_router
+from app.api.v1.family import router as family_router
+from app.api.v1.ingest import router as ingest_router
+from app.api.v1.insights import router as insights_router
+from app.api.v1.notifications import router as notifications_router
+from app.api.v1.security import router as security_router
+from app.api.v1.settings import router as settings_router
+from app.api.v1.transactions import router as transactions_router
+from app.api.v1.workspaces import router as workspaces_router
 from app.core.config import settings
 from app.db.init_db import init_db, seed_default_data
 from app.db.session import AsyncSessionLocal
-from app.api.v1.auth import router as auth_router
-from app.api.v1.ingest import router as ingest_router
-from app.api.v1.transactions import router as transactions_router
-from app.api.v1.dashboard import router as dashboard_router
-from app.api.v1.categories import router as categories_router
-from app.api.v1.budgets import router as budgets_router
-from app.api.v1.insights import router as insights_router
-from app.api.v1.family import router as family_router
-from app.api.v1.business import router as business_router
-from app.api.v1.security import router as security_router
-from app.api.v1.notifications import router as notifications_router
-from app.api.v1.settings import router as settings_router
-from app.api.v1.demo import router as demo_router
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: create tables and seed default categories / demo user
     await init_db()
     async with AsyncSessionLocal() as db:
         await seed_default_data(db)
     yield
 
+
 app = FastAPI(
     title=settings.APP_NAME,
-    description="Intelligent financial management backend for personal, family and MSME finances in India.",
-    version="1.0.0",
+    description="Intelligent financial management backend across Personal, Minor, Parent, and Business workspaces.",
+    version="1.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan,
 )
 
-# CORS setup
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
@@ -47,6 +48,7 @@ app.add_middleware(
 
 # Include v1 Routers
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(workspaces_router, prefix="/api/v1")
 app.include_router(ingest_router, prefix="/api/v1")
 app.include_router(transactions_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
@@ -60,6 +62,7 @@ app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(settings_router, prefix="/api/v1")
 app.include_router(demo_router, prefix="/api/v1")
 
+
 @app.get("/health", tags=["Health"])
 async def health_check():
     return {
@@ -70,6 +73,7 @@ async def health_check():
         "digit_grouping": "en-IN (Lakhs/Crores)",
     }
 
+
 @app.get("/api/v1/ping", tags=["System"])
 async def ping():
-    return {"message": "pong", "version": "1.0.0"}
+    return {"message": "pong", "version": "1.1.0"}

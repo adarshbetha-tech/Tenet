@@ -4,26 +4,27 @@
 
 ---
 
-## 1. Existing Implemented Endpoints Audit (As of Commit `43bc843`)
+## 1. Existing Implemented Endpoints Audit (`T1.1` + `T1.2` Verified Baseline, 72 OpenAPI Paths)
 
-All routes below currently mount under `/api/v1` (except `/health`), returning **JSON** with JWT auth via `deps.get_current_user` unless flagged:
+All routes below mount under `/api/v1` (except `/health`) with JWT auth + workspace membership validation (`deps.get_active_workspace_context` via `?workspace_id=` or `X-Workspace-Id` header) unless noted:
 
-| Router | Existing Endpoints | Actual Implementation Status |
+| Router | Existing Endpoints | Actual Implementation Status (`T1.2`) |
 |---|---|---|
 | System (`main.py`) | `GET /health`, `GET /api/v1/ping` | Verified `200` |
-| `auth.py` | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me` | DB-backed; `/register` trusts client `role` (fix in `T1.2`) |
-| `ingest.py` | `POST /ingest/upload`, `GET /ingest/history`, `POST /ingest/undo/{id}`, `POST /ingest/account-aggregator/{connect,fetch}`, `POST /ingest/webhook/razorpay`, `POST /ingest/manual` | DB-backed CSV/XLSX (`RawIngest` + `Transaction`); skips `categorizer`, skips `Account.balance`, no webhook HMAC check |
-| `transactions.py` | `GET /transactions/categories`, `GET /transactions/`, `PATCH /transactions/{id}`, `POST /transactions/bulk-update`, `POST /transactions/{id}/split`, `GET /transactions/export` | DB-backed; scoped by `user_id` only (not `workspace_id`) |
-| `dashboard.py` | `GET /dashboard/summary`, `GET /dashboard/where-money-went`, `GET /dashboard/income-vs-expense`, `GET /dashboard/insights` | First 3 query DB (hardcoded sparklines); `/insights` returns hardcoded mock array |
-| `categories.py` | `GET /categories/`, `POST /categories/`, `GET /categories/rules`, `POST /categories/rules`, `DELETE /categories/rules/{id}`, `POST /categories/test-rule` | DB-backed; `GET`/`POST /categories/` unauthenticated & global |
-| `budgets.py` | `GET /budgets/`, `POST /budgets/`, `GET /budgets/suggestions`, `GET /budgets/goals`, `POST /budgets/goals`, `POST /budgets/goals/{id}/contribute` | DB-backed; `contribute` does not update `Account.balance`; `/suggestions` uses mean |
-| `insights.py` | `GET /insights/recurring`, `GET /insights/forecast`, `GET /insights/feed` | `/recurring` queries DB; `/forecast` passes hardcoded `daily_discretionary_burn=2080.0`; `/feed` returns hardcoded mock cards |
-| `family.py` | `GET /family/summary`, `GET /family/teen/summary`, `POST /family/request-approval`, `POST /family/approvals/{id}/action`, `POST /family/allowance` | **Mock JSON** (`ApprovalRequest` & `Family` ORM unused) |
-| `business.py` | `GET /business/overview`, `GET/POST /business/invoices`, `GET /business/aging-report`, `GET /business/cashflow-projection`, `GET /business/export-gst-csv` | **Mock JSON** (`BusinessParty` & `BusinessInvoice` ORM unused) |
-| `notifications.py` | `GET /notifications/`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | **Mock JSON** (`NameError` fixed in `T0.3`, still hardcoded list) |
-| `security.py` | `GET /security/audit-logs`, `GET/DELETE /security/sessions*`, `POST /security/2fa/*`, `GET /security/export-data`, `POST /security/delete-account-purge`, `GET /security/health-status`, `POST /security/retry-job/{id}` | **Partial / Mock**: `audit-logs` falls back to fake entries; `2fa` ignores `pyotp`; `sessions`/`health-status`/`retry-job` mocked; erasure skips child tables |
-| `settings.py` | `GET /settings/`, `PATCH /settings/profile`, `PATCH /settings/notifications` | DB-backed for profile; allows self-escalating `User.role` (`T1.2` fix); notification prefs echoed in-memory |
-| `demo.py` | `POST /demo/seed` | Unauthenticated synthetic seeder (idempotent fix applied in `T0.3`) |
+| `auth.py` | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` | DB-backed; rejects self-assigned privileged roles (`403`); `/logout` revokes JWT `jti` (`revoked_tokens`) |
+| `workspaces.py` *(New `T1.2`)* | `GET/POST /workspaces`, `GET /workspaces/{ws_id}`, `GET/POST /workspaces/{ws_id}/accounts`, `POST .../parent/links`, `POST .../minor/links/{id}/accept`, `GET .../parent/minors`, `GET .../parent/minors/{minor_ws}/overview`, `PATCH .../parent/links/{id}`, `GET .../minor/permissions` | DB-backed 4-workspace CRUD & active `parent_minor_links` authorization foundation (default `approval_threshold_minor = 300000` paise / ₹3,000), verified in `test_workspaces_rbac_db.py` |
+| `ingest.py` | `POST /ingest/upload`, `GET /ingest/history`, `POST /ingest/undo/{id}`, `POST /ingest/account-aggregator/{connect,fetch}`, `POST /ingest/webhook/razorpay`, `POST /ingest/manual` | Workspace-scoped & integer `amount_minor`; webhook requires `X-Razorpay-Signature` HMAC + explicit business `workspace_id`; still skips `categorizer`/atomic `Account` balance updates until `T2.1`/`T2.2` |
+| `transactions.py` | `GET /transactions/categories`, `GET /transactions/`, `PATCH /transactions/{id}`, `POST /transactions/bulk-update`, `POST /transactions/{id}/split`, `GET /transactions/export` | Workspace-scoped & integer `amount_minor` exact split validation (`sum(paise) == tx.amount_minor`) |
+| `dashboard.py` | `GET /dashboard/summary`, `GET /dashboard/where-money-went`, `GET /dashboard/income-vs-expense`, `GET /dashboard/insights` | First 3 query workspace minor units cleanly; `/insights` remains placeholder until `T3.1`/`T6.1` |
+| `categories.py` | `GET/POST /categories/`, `GET/POST/DELETE /categories/rules`, `POST /categories/test-rule` | Now auth + workspace-scoped (`T1.2`); unauthenticated `GET` returns `401` |
+| `budgets.py` | `GET/POST /budgets/`, `GET /budgets/suggestions`, `GET/POST /budgets/goals`, `POST /budgets/goals/{id}/contribute` | Workspace-scoped & minor units (`monthly_limit_minor`, `target_amount_minor`, `current_amount_minor`); atomic ledger goal debit awaits `T3.1` |
+| `insights.py` | `GET /insights/recurring`, `GET /insights/forecast`, `GET /insights/feed` | Workspace-scoped; `/forecast` & `/feed` empirical upgrade scheduled in `T6.1` |
+| `family.py` | `GET /family/{summary,teen/summary}`, `POST /family/{request-approval,approvals/{id}/action,allowance}` | Server-side parent/minor RBAC enforced (`403` for minor escalation); full approval workflow in `T4.1` |
+| `business.py` | `GET /business/{overview,invoices,aging-report,cashflow-projection,export-gst-csv}`, `POST /business/invoices` | Server-side `business` workspace check enforced (`403`); full Sales/Inventory/P&L DB persistence in `T5.1` |
+| `notifications.py` | `GET /notifications/`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | Auth + DB-backed `notifications` queries (WebSocket live push in `T4.1`) |
+| `security.py` | `GET /security/audit-logs`, `GET/DELETE /security/sessions*`, `POST /security/2fa/*`, `GET /security/export-data`, `POST /security/delete-account-purge`, `GET /security/health-status`, `POST /security/retry-job/{id}` | Auth + workspace-scoped; real `pyotp` secret generation & code verification; full 2FA login challenge & DPDP purge cascade in `T6.4` |
+| `settings.py` | `GET /settings/`, `PATCH /settings/{profile,notifications}` | Workspace-scoped; `PATCH /profile` blocks `role` self-escalation (`403`) |
+| `demo.py` | `POST /demo/seed` | Requires JWT auth + disabled in `production` (`403`), seeds in minor units inside active workspace |
 
 ---
 
@@ -37,10 +38,11 @@ All routes below currently mount under `/api/v1` (except `/health`), returning *
 - **Pagination & Errors:** List endpoints support `?page=1&limit=25` + standard error envelope `{"code": "...", "message": "...", "details": {...}}` using HTTP `401`, `403`, `404`, `409`, `422`.
 
 ### 2.1 Auth, Workspaces & Settings (`T1.2` / `T1.3`)
-- `POST /api/v1/auth/register` (no privileged role accepted), `POST /login` (enforces TOTP if enabled), `POST /refresh`, `GET /auth/me`
+- `POST /api/v1/auth/register` (no privileged role accepted), `POST /auth/login` (enforces TOTP if enabled), `POST /auth/refresh`, `POST /auth/logout` (session/token invalidation), `POST /auth/change-password`, `GET /auth/me`
 - `GET /api/v1/workspaces` (lists user's accessible workspaces across `personal`, `minor`, `parent`, `business`)
 - `POST /api/v1/workspaces` (creates an authorized workspace of allowed type)
 - `GET /api/v1/workspaces/{ws_id}/members` / `POST /api/v1/workspaces/{ws_id}/members`
+- `PATCH /api/v1/settings/profile`, `PATCH /api/v1/settings/preferences` (appearance/currency/language/notifications)
 
 ### 2.2 Common Workspace Finance (`{ws_id}` = any authorized workspace)
 - `GET /POST /api/v1/workspaces/{ws_id}/accounts` (returns `available_balance_minor`, `posted_balance_minor`)

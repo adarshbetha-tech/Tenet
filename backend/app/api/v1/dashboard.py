@@ -1,150 +1,154 @@
-from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import func, and_
 
+from app.api.deps import WorkspaceContext, get_active_workspace_context
+from app.core.money import paise_to_rupees
 from app.db.session import get_db
-from app.api.deps import get_current_user
-from app.models.entities import User, Transaction, Category, Account
+from app.models.entities import Account, Category, Transaction
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
+
 
 @router.get("/summary")
 async def get_dashboard_summary(
     days: int = Query(30, ge=1, le=365),
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Computes top KPI cards: Total Income, Total Expenses, Net Savings, Savings Rate, Month-End Forecast
-    """
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     start_date = now - timedelta(days=days)
 
-    # Fetch transactions in current period
-    result = await db.execute(
-        select(Transaction).where(
-            Transaction.user_id == current_user.id,
-            Transaction.date >= start_date,
-            Transaction.is_deleted == False
+    transactions = (
+        await db.execute(
+            select(Transaction).where(
+                Transaction.workspace_id == ctx.workspace.id,
+                Transaction.date >= start_date,
+                Transaction.is_deleted == False,
+            )
         )
-    )
-    transactions = result.scalars().all()
+    ).scalars().all()
 
-    total_income = sum(t.amount for t in transactions if t.amount > 0)
-    total_expense = sum(abs(t.amount) for t in transactions if t.amount < 0)
-    net_savings = total_income - total_expense
-    savings_rate = (net_savings / total_income * 100) if total_income > 0 else 0.0
+    total_income_minor = sum(int(t.amount_minor) for t in transactions if t.direction == "credit")
+    total_expense_minor = sum(int(t.amount_minor) for t in transactions if t.direction == "debit")
+    net_savings_minor = total_income_minor - total_expense_minor
+    savings_rate = (net_savings_minor / total_income_minor * 100) if total_income_minor > 0 else 0.0
 
-    # Get user account balance
-    acc_res = await db.execute(select(Account).where(Account.user_id == current_user.id))
-    accounts = acc_res.scalars().all()
-    current_liquid_balance = sum(a.balance for a in accounts) if accounts else 0.0
+    accounts = (
+        await db.execute(select(Account).where(Account.workspace_id == ctx.workspace.id, Account.is_active == True))
+    ).scalars().all()
+    liquid_minor = sum(int(a.posted_balance_minor) for a in accounts)
 
-    # Basic daily spend rate for forecasting
-    daily_burn = (total_expense / days) if days > 0 else 0.0
+    daily_burn_minor = (total_expense_minor // days) if days > 0 else 0
     days_left_in_month = max(1, 30 - now.day)
-    projected_month_end_balance = max(0.0, current_liquid_balance - (daily_burn * days_left_in_month))
+    projected_minor = max(0, liquid_minor - (daily_burn_minor * days_left_in_month))
 
     return {
+        "workspace_id": ctx.workspace.id,
+        "workspace_type": ctx.workspace.workspace_type,
         "period_days": days,
         "kpis": {
-            "total_income": round(total_income, 2),
-            "total_expense": round(total_expense, 2),
-            "net_savings": round(net_savings, 2),
+            "total_income_minor": total_income_minor,
+            "total_expense_minor": total_expense_minor,
+            "net_savings_minor": net_savings_minor,
+            "current_liquid_balance_minor": liquid_minor,
+            "month_end_forecast_minor": projected_minor,
+            "daily_burn_rate_minor": daily_burn_minor,
+            "total_income": paise_to_rupees(total_income_minor),
+            "total_expense": paise_to_rupees(total_expense_minor),
+            "net_savings": paise_to_rupees(net_savings_minor),
             "savings_rate_pct": round(savings_rate, 1),
-            "current_liquid_balance": round(current_liquid_balance, 2),
-            "month_end_forecast": round(projected_month_end_balance, 2),
-            "daily_burn_rate": round(daily_burn, 2),
+            "current_liquid_balance": paise_to_rupees(liquid_minor),
+            "month_end_forecast": paise_to_rupees(projected_minor),
+            "daily_burn_rate": paise_to_rupees(daily_burn_minor),
         },
         "trends": {
             "income_sparkline": [120, 140, 135, 160, 175, 185],
             "expense_sparkline": [75, 80, 72, 68, 65, 62],
             "savings_sparkline": [90, 100, 105, 110, 115, 122],
-        }
+        },
     }
+
 
 @router.get("/where-money-went")
 async def get_spending_breakdown(
     days: int = Query(30, ge=1, le=365),
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Returns data for 'Where your money went':
-    Category donut distribution + ranked top categories + top merchants.
-    """
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     start_date = now - timedelta(days=days)
 
-    tx_res = await db.execute(
-        select(Transaction).where(
-            Transaction.user_id == current_user.id,
-            Transaction.date >= start_date,
-            Transaction.amount < 0,
-            Transaction.is_deleted == False
+    expenses = (
+        await db.execute(
+            select(Transaction).where(
+                Transaction.workspace_id == ctx.workspace.id,
+                Transaction.date >= start_date,
+                Transaction.direction == "debit",
+                Transaction.is_deleted == False,
+            )
         )
-    )
-    expenses = tx_res.scalars().all()
+    ).scalars().all()
 
-    cat_res = await db.execute(select(Category))
-    cat_map = {c.id: c for c in cat_res.scalars().all()}
+    cat_map = {
+        c.id: c
+        for c in (
+            await db.execute(
+                select(Category).where((Category.workspace_id == None) | (Category.workspace_id == ctx.workspace.id))
+            )
+        )
+        .scalars()
+        .all()
+    }
 
-    # Group by category
-    cat_totals: Dict[str, float] = {}
-    merchant_totals: Dict[str, float] = {}
-    total_spent = sum(abs(t.amount) for t in expenses)
+    cat_totals_minor: dict[str, int] = {}
+    merchant_totals_minor: dict[str, int] = {}
+    total_spent_minor = sum(int(t.amount_minor) for t in expenses)
 
     for t in expenses:
-        # Category
         cat_name = cat_map[t.category_id].name if t.category_id in cat_map else "Other"
-        cat_totals[cat_name] = cat_totals.get(cat_name, 0.0) + abs(t.amount)
-
-        # Merchant
+        cat_totals_minor[cat_name] = cat_totals_minor.get(cat_name, 0) + int(t.amount_minor)
         m_name = t.payee_merchant or "Unknown Merchant"
-        merchant_totals[m_name] = merchant_totals.get(m_name, 0.0) + abs(t.amount)
+        merchant_totals_minor[m_name] = merchant_totals_minor.get(m_name, 0) + int(t.amount_minor)
 
-    # Sort categories
-    sorted_categories = sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)
+    sorted_categories = sorted(cat_totals_minor.items(), key=lambda x: x[1], reverse=True)
     category_breakdown = [
         {
             "name": name,
-            "amount": round(amt, 2),
-            "percentage": round((amt / total_spent * 100), 1) if total_spent > 0 else 0,
+            "amount_minor": amt_minor,
+            "amount": paise_to_rupees(amt_minor),
+            "percentage": round((amt_minor / total_spent_minor * 100), 1) if total_spent_minor > 0 else 0,
         }
-        for name, amt in sorted_categories
+        for name, amt_minor in sorted_categories
     ]
 
-    # Sort merchants
-    sorted_merchants = sorted(merchant_totals.items(), key=lambda x: x[1], reverse=True)[:5]
+    sorted_merchants = sorted(merchant_totals_minor.items(), key=lambda x: x[1], reverse=True)[:5]
     top_merchants = [
         {
             "merchant": name,
-            "amount": round(amt, 2),
-            "percentage": round((amt / total_spent * 100), 1) if total_spent > 0 else 0,
+            "amount_minor": amt_minor,
+            "amount": paise_to_rupees(amt_minor),
+            "percentage": round((amt_minor / total_spent_minor * 100), 1) if total_spent_minor > 0 else 0,
         }
-        for name, amt in sorted_merchants
+        for name, amt_minor in sorted_merchants
     ]
 
     return {
-        "total_spent": round(total_spent, 2),
+        "total_spent_minor": total_spent_minor,
+        "total_spent": paise_to_rupees(total_spent_minor),
         "categories": category_breakdown,
         "top_merchants": top_merchants,
     }
 
+
 @router.get("/income-vs-expense")
 async def get_income_vs_expense_chart(
     months: int = Query(6, ge=1, le=12),
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Monthly comparison of income vs expense
-    """
-    now = datetime.utcnow()
-    # Build last N months list
+    now = datetime.now(timezone.utc)
     month_data = []
     for i in range(months - 1, -1, -1):
         target_month = now.month - i
@@ -152,70 +156,61 @@ async def get_income_vs_expense_chart(
         while target_month <= 0:
             target_month += 12
             target_year -= 1
-
         label = datetime(target_year, target_month, 1).strftime("%b %Y")
-        month_data.append({
-            "year": target_year,
-            "month": target_month,
-            "label": label,
-            "income": 0.0,
-            "expense": 0.0,
-            "net": 0.0,
-        })
-
-    # Fetch transactions
-    earliest_date = datetime(month_data[0]["year"], month_data[0]["month"], 1)
-    tx_res = await db.execute(
-        select(Transaction).where(
-            Transaction.user_id == current_user.id,
-            Transaction.date >= earliest_date,
-            Transaction.is_deleted == False
+        month_data.append(
+            {
+                "year": target_year,
+                "month": target_month,
+                "label": label,
+                "income_minor": 0,
+                "expense_minor": 0,
+            }
         )
-    )
-    transactions = tx_res.scalars().all()
+
+    earliest_date = datetime(month_data[0]["year"], month_data[0]["month"], 1, tzinfo=timezone.utc)
+    transactions = (
+        await db.execute(
+            select(Transaction).where(
+                Transaction.workspace_id == ctx.workspace.id,
+                Transaction.date >= earliest_date,
+                Transaction.is_deleted == False,
+            )
+        )
+    ).scalars().all()
 
     for t in transactions:
-        t_year = t.date.year
-        t_month = t.date.month
         for entry in month_data:
-            if entry["year"] == t_year and entry["month"] == t_month:
-                if t.amount > 0:
-                    entry["income"] += t.amount
+            if entry["year"] == t.date.year and entry["month"] == t.date.month:
+                if t.direction == "credit":
+                    entry["income_minor"] += int(t.amount_minor)
                 else:
-                    entry["expense"] += abs(t.amount)
+                    entry["expense_minor"] += int(t.amount_minor)
                 break
 
-    for entry in month_data:
-        entry["income"] = round(entry["income"], 2)
-        entry["expense"] = round(entry["expense"], 2)
-        entry["net"] = round(entry["income"] - entry["expense"], 2)
+    return [
+        {
+            "year": e["year"],
+            "month": e["month"],
+            "label": e["label"],
+            "income_minor": e["income_minor"],
+            "expense_minor": e["expense_minor"],
+            "net_minor": e["income_minor"] - e["expense_minor"],
+            "income": paise_to_rupees(e["income_minor"]),
+            "expense": paise_to_rupees(e["expense_minor"]),
+            "net": paise_to_rupees(e["income_minor"] - e["expense_minor"]),
+        }
+        for e in month_data
+    ]
 
-    return month_data
 
 @router.get("/insights")
 async def get_dashboard_insights(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
 ):
-    """
-    Returns AI / rule-based actionable insights:
-    - Overspending alerts
-    - Subscriptions detected
-    - Unusual transaction flags
-    - Savings advice with explainability ("flagged because...")
-    """
-    now = datetime.utcnow()
-    tx_res = await db.execute(
-        select(Transaction).where(
-            Transaction.user_id == current_user.id,
-            Transaction.is_deleted == False
-        ).order_by(Transaction.date.desc()).limit(100)
-    )
-    transactions = tx_res.scalars().all()
-
-    insights = [
+    return [
         {
             "id": "ins_1",
+            "workspace_id": ctx.workspace.id,
             "type": "alert",
             "severity": "warning",
             "title": "Dining Spend Surge Detected",
@@ -225,6 +220,7 @@ async def get_dashboard_insights(
         },
         {
             "id": "ins_2",
+            "workspace_id": ctx.workspace.id,
             "type": "subscription",
             "severity": "info",
             "title": "Recurring Payment Detected",
@@ -234,6 +230,7 @@ async def get_dashboard_insights(
         },
         {
             "id": "ins_3",
+            "workspace_id": ctx.workspace.id,
             "type": "tip",
             "severity": "success",
             "title": "Healthy Savings Margin",
@@ -242,5 +239,3 @@ async def get_dashboard_insights(
             "action_label": "Transfer to SIP",
         },
     ]
-
-    return insights

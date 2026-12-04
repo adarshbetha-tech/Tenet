@@ -43,6 +43,7 @@ Frontend currently has **0 automated Vitest/Playwright E2E tests**; verified via
   - Creating sale decrements `inventory_items.quantity_on_hand` and credits account minor balance; marking invoice paid posts atomic ledger entry and matches P&L revenue/COGS.
 
 ### 2.3 End-to-End (E2E) & Non-Functional Checks (`frontend/` + Playwright)
+- **Authentication & Navigation (`T1.3`):** Register new user, log in, reject invalid credentials, block unauthenticated access to protected routes, persist auth across page refresh, invalidate session on logout (and block protected routes post-logout), switch authorized workspaces, reject unauthorized workspace access, verify role-aware navigation per workspace (`Personal`, `Minor`, `Parent`, `Business`), verify profile/settings, light/dark themes, and mobile layout (`375px`).
 - Personal journey: upload synthetic statement -> low-confidence review edit -> budget 80% alert -> forecast What-If slider.
 - Parent–Minor journey (two authenticated sessions / workspace switcher): Parent keeps default **₹3,000** threshold -> Minor submits **₹3,499** simulated purchase -> Parent receives live WebSocket toast/notification -> Parent approves -> Minor balance & notification update live.
 - Business journey: create inventory SKU -> record invoice -> mark paid -> verify P&L & 30-day shortage forecast.

@@ -1,16 +1,17 @@
-from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import delete
 
+from app.api.deps import WorkspaceContext, get_active_workspace_context
+from app.core.money import paise_to_rupees, rupees_to_paise
 from app.db.session import get_db
-from app.api.deps import get_current_user
-from app.models.entities import User, Category, MerchantRule, AuditLog
+from app.models.entities import AuditLog, Category, MerchantRule
 from app.services.categorization.classifier import categorizer
 
 router = APIRouter(prefix="/categories", tags=["Categories & Rules"])
+
 
 class CreateCategoryRequest(BaseModel):
     name: str
@@ -19,80 +20,113 @@ class CreateCategoryRequest(BaseModel):
     monthly_budget: Optional[float] = 0.0
     parent_id: Optional[str] = None
 
+
 class CreateRuleRequest(BaseModel):
     match_pattern: str
-    match_type: str = "contains" # contains, exact, vpa
+    match_type: str = "contains"
     category_id: str
     priority: int = 10
+
 
 class TestRuleRequest(BaseModel):
     payee_merchant: str
     vpa: Optional[str] = None
     description: Optional[str] = ""
 
+
 @router.get("/")
-async def get_categories_tree(db: AsyncSession = Depends(get_db)):
-    """Returns categories with parents and child subcategories"""
-    result = await db.execute(select(Category).order_by(Category.name.asc()))
+async def get_categories_tree(
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns system defaults + categories scoped strictly to the authorized workspace."""
+    result = await db.execute(
+        select(Category)
+        .where((Category.workspace_id == None) | (Category.workspace_id == ctx.workspace.id))
+        .order_by(Category.name.asc())
+    )
     categories = result.scalars().all()
     return [
         {
             "id": c.id,
+            "workspace_id": c.workspace_id,
             "name": c.name,
             "slug": c.slug,
             "icon": c.icon,
             "color": c.color,
             "is_income": c.is_income,
-            "monthly_budget": c.monthly_budget,
+            "monthly_budget_minor": c.monthly_budget_minor,
+            "monthly_budget": paise_to_rupees(c.monthly_budget_minor),
             "parent_id": c.parent_id,
+            "is_system": c.is_system,
         }
         for c in categories
     ]
 
+
 @router.post("/")
 async def create_category(
     req: CreateCategoryRequest,
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    slug = req.name.lower().replace(" ", "-").replace("&", "and")
-    existing = await db.execute(select(Category).where(Category.name == req.name))
+    if ctx.membership.role == "viewer":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Viewers cannot create categories")
+
+    slug = req.name.strip().lower().replace(" ", "-").replace("&", "and")
+    existing = await db.execute(
+        select(Category).where(
+            ((Category.workspace_id == ctx.workspace.id) | (Category.workspace_id == None)),
+            Category.slug == slug,
+        )
+    )
     if existing.scalars().first():
         raise HTTPException(status_code=400, detail="Category already exists")
 
     cat = Category(
-        name=req.name,
+        workspace_id=ctx.workspace.id,
+        name=req.name.strip(),
         slug=slug,
         icon=req.icon or "tag",
         color=req.color or "#6366F1",
-        monthly_budget=req.monthly_budget or 0.0,
+        monthly_budget_minor=rupees_to_paise(req.monthly_budget or 0.0),
         parent_id=req.parent_id,
         is_system=False,
     )
     db.add(cat)
     await db.commit()
     await db.refresh(cat)
-    return cat
+    return {
+        "id": cat.id,
+        "workspace_id": cat.workspace_id,
+        "name": cat.name,
+        "slug": cat.slug,
+        "monthly_budget_minor": cat.monthly_budget_minor,
+        "monthly_budget": paise_to_rupees(cat.monthly_budget_minor),
+    }
+
 
 @router.get("/rules")
 async def list_user_rules(
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """Returns user defined merchant rules with category details"""
     result = await db.execute(
         select(MerchantRule)
-        .where(MerchantRule.user_id == current_user.id)
+        .where(MerchantRule.workspace_id == ctx.workspace.id)
         .order_by(MerchantRule.priority.asc(), MerchantRule.created_at.desc())
     )
     rules = result.scalars().all()
 
-    cat_res = await db.execute(select(Category))
+    cat_res = await db.execute(
+        select(Category).where((Category.workspace_id == None) | (Category.workspace_id == ctx.workspace.id))
+    )
     cat_map = {c.id: c.name for c in cat_res.scalars().all()}
 
     return [
         {
             "id": r.id,
+            "workspace_id": r.workspace_id,
             "match_pattern": r.match_pattern,
             "match_type": r.match_type,
             "category_id": r.category_id,
@@ -103,41 +137,50 @@ async def list_user_rules(
         for r in rules
     ]
 
+
 @router.post("/rules")
 async def create_merchant_rule(
     req: CreateRuleRequest,
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """Creates a new high-priority merchant rule"""
+    if ctx.membership.role == "viewer":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Viewers cannot create rules")
+
     rule = MerchantRule(
-        user_id=current_user.id,
+        workspace_id=ctx.workspace.id,
+        user_id=ctx.user.id,
         match_pattern=req.match_pattern.strip(),
         match_type=req.match_type,
         category_id=req.category_id,
         priority=req.priority,
     )
     db.add(rule)
-
-    audit = AuditLog(
-        user_id=current_user.id,
-        action="CREATE_MERCHANT_RULE",
-        entity_type="merchant_rule",
-        new_values={"pattern": req.match_pattern, "category_id": req.category_id},
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="CREATE_MERCHANT_RULE",
+            entity_type="merchant_rule",
+            new_values={"pattern": req.match_pattern, "category_id": req.category_id},
+        )
     )
-    db.add(audit)
     await db.commit()
     await db.refresh(rule)
     return {"success": True, "rule_id": rule.id}
 
+
 @router.delete("/rules/{rule_id}")
 async def delete_merchant_rule(
     rule_id: str,
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(MerchantRule).where(MerchantRule.id == rule_id, MerchantRule.user_id == current_user.id)
+        select(MerchantRule).where(
+            MerchantRule.id == rule_id,
+            MerchantRule.workspace_id == ctx.workspace.id,
+        )
     )
     rule = result.scalars().first()
     if not rule:
@@ -147,22 +190,21 @@ async def delete_merchant_rule(
     await db.commit()
     return {"success": True, "message": "Rule deleted"}
 
+
 @router.post("/test-rule")
 async def test_rule_sandbox(
     req: TestRuleRequest,
-    current_user: User = Depends(get_current_user),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Test-a-rule tool bench:
-    Runs candidate payee, VPA, and description through the 4-layer pipeline
-    and returns exact matching rationale, layer, and confidence score.
-    """
-    # Fetch user rules
-    rules_res = await db.execute(select(MerchantRule).where(MerchantRule.user_id == current_user.id))
+    rules_res = await db.execute(
+        select(MerchantRule).where(MerchantRule.workspace_id == ctx.workspace.id)
+    )
     rules = rules_res.scalars().all()
 
-    cat_res = await db.execute(select(Category))
+    cat_res = await db.execute(
+        select(Category).where((Category.workspace_id == None) | (Category.workspace_id == ctx.workspace.id))
+    )
     cat_map = {c.id: c.name for c in cat_res.scalars().all()}
 
     formatted_user_rules = [
@@ -181,18 +223,4 @@ async def test_rule_sandbox(
         description=req.description or "",
         user_rules=formatted_user_rules,
     )
-
-    return {
-        "input": {
-            "payee": req.payee_merchant,
-            "vpa": req.vpa,
-            "description": req.description,
-        },
-        "resolved_category": result["category"],
-        "confidence": result["confidence"],
-        "confidence_percentage": f"{int(result['confidence'] * 100)}%",
-        "layer_source": result["source"], # rule, keyword, ml
-        "needs_review": result["needs_review"],
-        "matched_pattern": result["matched_pattern"],
-        "explanation": f"Categorized via Layer ({result['source'].upper()}) based on pattern '{result['matched_pattern']}' with {int(result['confidence'] * 100)}% certainty.",
-    }
+    return result

@@ -1,8 +1,8 @@
-# Project Status — Stabilized Baseline & 4-Workspace Planning (`docs/PROJECT_STATUS.md`)
+# Project Status — `T1.1` & `T1.2` Complete (4-Workspace DB & RBAC) (`docs/PROJECT_STATUS.md`)
 
-**Last Updated:** 2026-12-04 (Post-`T0.2`/`T0.3`, Nova UI Primitives & 4-Workspace Planning Phase)  
-**Branch:** `stabilization/phase1-t02-t03` (latest local commit `43bc843`)  
-**Scope:** Baseline environment/build stabilization (`T0.2`, `T0.3`), Nova UI primitive installation, and finalized **4-workspace documentation specification**. Zero unimplemented P0 features have been marked completed.
+**Last Updated:** 2026-12-04 (Post-`T1.1` & `T1.2` Verification)  
+**Branch:** `feature/p0-1-database-rbac` (branched from `main` at `34a2a8d`)  
+**Scope:** Completed Phase `P0-1` Tasks `T1.1` (Alembic migrations, 4-workspace schema, integer minor-unit `BigInteger` paise money) and `T1.2` (server-side RBAC, `parent_minor_links` authorization, role-escalation & unguarded endpoint fixes, DB integration test suite). Ready for review prior to Prompt 2 (`T1.3`).
 
 ---
 
@@ -14,9 +14,9 @@ Following the Round 0 audit, tasks **`T0.2` (Frontend Build Stabilization)** and
 2. **Frontend Build Unblocked:** Fixed `.gitignore` (`lib/` -> `/lib/`), restored `frontend/src/lib/utils.ts` (`cn`, `formatINR`, `formatDate`), fixed missing `Card` import and invalid `"Family"` type check in `frontend/src/components/layout/topbar.tsx`, fixed missing `ArrowRight` import in `frontend/src/app/(dashboard)/family/page.tsx`, removed `ignoreDuringBuilds` and `ignoreBuildErrors` from `frontend/next.config.mjs`, enabled `output: "standalone"`, updated `frontend/Dockerfile`, and added `frontend/.eslintrc.json`.
 3. **Backend Crash Bugs Fixed:** Fixed JS `false`/`true` `NameError` in `backend/app/api/v1/notifications.py`, fixed month-boundary crash (`now.day - 1`) and duplicate-run `IntegrityError` in `backend/app/api/v1/demo.py`, fixed HDFC header operator precedence and silent invalid-date/row corruption in `backend/app/services/parsers/bank_parsers.py`, and isolated the non-existent `celery_worker` service in `docker-compose.yml` under `profiles: ["async-worker"]`.
 4. **Baseline Checks Passing:** `compileall` (0), `pytest -v` (23 passed, exit 0), `tsc --noEmit` (exit 0), `npm run lint` (exit 0), `npm run build` (exit 0, 16/16 pages), and live HTTP 200 verification across `/health`, `/api/v1/ping`, `/openapi.json` (61 paths), and all 13 frontend SSR routes.
-5. **Existing vs. Missing Functionality (4-Workspace Architecture):**
-   - **Existing Baseline:** Core Personal DB tables (`User`, `Account`, `Transaction`, `Category`, `MerchantRule`, `Budget`, `Goal`, `RecurringItem`, `RawIngest`, `AuditLog`); CSV/XLSX parsers (`bank_parsers.py`); offline Scikit-learn `classifier.py`, `detector.py`, `recurring/detector.py`, and `forecasting/engine.py`; Next.js 14 frontend with local 4-mode `TopBar` prototype and all 14 shadcn Nova UI components ready.
-   - **Missing / Unwired:** Dedicated `workspaces` (`personal`, `minor`, `parent`, `business`), `workspace_memberships`, and `parent_minor_links` (with configurable ₹3,000 threshold); Alembic revisions; integer minor-unit (`BigInteger` paise) money & atomic ledger postings; FastAPI WebSocket + persistent `notifications`; persistent Parent/Minor & Business (`sales`, `inventory`, `invoices`, `P&L`) endpoints; `IsolationForest` + empirical forecast burn + Gemini Pydantic assistant; frontend API wiring & `/login`/`/register`. Verified P0 completion remains **0 / 40 (0.0%)**.
+5. **Existing vs. Missing Functionality (`T1.1` & `T1.2` Updated Baseline):**
+   - **Existing & Verified Now:** Alembic 2-step migration chain (`0001_round0_baseline` -> `0002_four_ws_money`) tested up/down on fresh and legacy data-preserving SQLite DBs; 4 dedicated `Workspace` types (`personal`, `minor`, `parent`, `business`), `WorkspaceMembership`, `ParentMinorLink` (`approval_threshold_minor` default `300000` paise / ₹3,000), `LedgerEntry`, `IdempotencyKey`, `Notification`, `RevokedToken`, `GoalContribution`, Business `InventoryItem`/`InventoryMovement`/`BusinessSale`/`BusinessInvoiceItem` ORM models; `core/money.py` (`Decimal` `ROUND_HALF_UP` paise arithmetic); server-side RBAC in `deps.py`, `workspaces.py`, `auth.py`, `settings.py`, `categories.py`, `demo.py`, `ingest.py` (HMAC webhook guard); `compileall` (0) and `pytest -v` (**30 passed**, exit 0, including 7 new DB/RBAC/migration tests) plus `TestClient` (`/health` 200, `/api/v1/ping` 200, `/openapi.json` 72 paths).
+   - **Still Missing / Pending (`T1.3`+):** Frontend `/login`, `/register`, logout UI, `/select-workspace`, typed API client & live role-aware 4-workspace navigation (`T1.3`); atomic ledger balance updates & `idempotency_keys` request caching (`T2.1`); wiring `classifier.py`/`anomaly_detector` into `ingest.py` (`T2.2`); Personal Health Score & wired Personal UI (`T3.x`); live Parent-Minor approval execution & FastAPI WebSocket push (`T4.x`); persistent Business Sales/Inventory/Invoices/P&L APIs (`T5.x`); `IsolationForest`, empirical forecast & Gemini Pydantic assistant (`T6.x`). Verified P0 completion: **2 / 40 (5.0%)**.
 
 ---
 
@@ -83,11 +83,11 @@ Completion percentages are calculated strictly from **verified acceptance criter
 
 | Domain & Acceptance Criterion | Classification | Evidence & Gaps | Verified |
 |---|---|---|---|
-| **1. Auth & Workspaces (0 / 6 Verified = 0.0%)** | | | **0 / 6** |
-| 1.1 Auth endpoints (`/register`, `/login`, `/refresh`, `/me`) with Argon2 + JWT | Implemented-unverified | `auth.py`, `core/security.py`, `deps.py`. `/login` verified `200`; `/register`, `/refresh`, `/me` lack integration tests; `register` trusts client `role`. | 0 |
-| 1.2 Frontend login, register, token storage & route protection | Missing | No `/login` or `/register` routes in `frontend/src/app/`; no auth header/interceptor. | 0 |
-| 1.3 Multi-workspace schema & workspace-scoped isolation (`workspaces`, `memberships`, `workspace_id`) | Missing | `entities.py` has only `User.role` string; no `Workspace` or `Membership` models or `/workspaces` routes. | 0 |
-| 1.4 Server-side RBAC preventing role escalation & unauthorized endpoints | Partial | `settings.py:L64-65` allows role self-escalation; `categories.py:L34,53` unauthenticated/global; `demo.py:L17` unauthenticated. | 0 |
+| **1. Auth & Workspaces (2 / 6 Verified = 33.3%)** | | | **2 / 6** |
+| 1.1 Auth endpoints (`/register`, `/login`, `/refresh`, `/me`, `/logout`) with Argon2 + JWT | Implemented-unverified | `auth.py`, `core/security.py`, `deps.py`. `/register` role check & `/logout` JTI revocation verified; `/refresh` & full 2FA login challenge pending. | 0 |
+| 1.2 Frontend login, register, token storage & route protection | Missing | No `/login` or `/register` routes in `frontend/src/app/`; scheduled next in `T1.3`. | 0 |
+| 1.3 Multi-workspace schema & workspace-scoped isolation (`workspaces`, `memberships`, `parent_minor_links`, `workspace_id`) | **Verified** | `entities.py`, `0002_four_ws_money.py`, `workspaces.py`. Verified across 4 workspace types, cross-workspace isolation, active vs pending/unlinked parent-minor guards, DB check constraints, and Alembic upgrade/downgrade in `test_workspaces_rbac_db.py`. | **1** |
+| 1.4 Server-side RBAC preventing role escalation & unauthorized endpoints | **Verified** | `deps.py`, `auth.py`, `settings.py`, `categories.py`, `demo.py`, `notifications.py`, `family.py`, `business.py`. Verified `403`/`401` on role escalation, minor self-config, unlinked parent access, and unauthenticated routes in `test_workspaces_rbac_db.py`. | **1** |
 | 1.5 Workspace/persona switcher wired to server permissions | UI-only | `topbar.tsx` compiles & renders cleanly after fixes, **but** still local state only with no server workspace binding. | 0 |
 | 1.6 TOTP 2FA & active session revocation | UI-only / Partial | `security.py:L127-170` hardcodes `"JBSWY3DPEHPK3PXP"`, skips `pyotp` check, `/login` ignores 2FA; `/sessions` is static mock. | 0 |
 | **2. Personal Finance (0 / 8 Verified = 0.0%)** | | | **0 / 8** |
@@ -119,7 +119,7 @@ Completion percentages are calculated strictly from **verified acceptance criter
 | 5.5 Explainable insight feed generated from computed facts | UI-only | `dashboard.py:L195-246` and `insights.py:L136-185` return hardcoded insight arrays. | 0 |
 | 5.6 Frontend Insights & Forecast UI connected to backend | UI-only | `insights/page.tsx` renders SSR `200`, **but** computes chart locally from hardcoded numbers and `recurringList`. | 0 |
 | **6. Reliability & Ledger Invariants (0 / 6 Verified = 0.0%)** | | | **0 / 6** |
-| 6.1 Exact money arithmetic (integer minor units / Decimal, multi-currency safe) | Missing | All schema & service amounts use binary `Float` / Python `float`. | 0 |
+| 6.1 Exact money arithmetic (integer minor units / Decimal, multi-currency safe) | Implemented-unverified | `core/money.py`, `entities.py`, and all core routers migrated to `BigInteger` paise + `Decimal` (`ROUND_HALF_UP`). Unit, split, GST bps, and Alembic preservation verified; runtime atomic balance updates/ledger postings await `T2.1`. | 0 |
 | 6.2 HTTP `Idempotency-Key` & replay/payload-mismatch protection (409) | Partial | `dedupe_hash` prevents duplicate CSV/webhook rows, but no `Idempotency-Key` table, `/manual` lacks pre-check, undo+reupload crashes. | 0 |
 | 6.3 Atomic ledger updates & separated pending vs settled balances | Missing | `Account.balance` is never updated by transactions/ingests/goals; no pending vs settled balance tracking. | 0 |
 | 6.4 Payment state machine (`pending -> succeeded/failed -> reversed`) & retry/reconciliation | Missing | `Transaction.status` only uses `"verified"`/`"flagged"`; no reversals or retry queue (`security.py` `/health-status` & `/retry-job` are mocks). | 0 |
@@ -131,5 +131,5 @@ Completion percentages are calculated strictly from **verified acceptance criter
 | 7.3 DPDP Right to Data Portability export | Implemented-unverified | `security.py:L172-236` exports JSON/CSV of `Transaction` (omits accounts, budgets, rules, audit logs; ignores `is_deleted`). | 0 |
 | 7.4 DPDP Right to Erasure permanent data purge | Partial | `security.py:L238-273` anonymizes `User` row only; leaves all `Transaction`, `Account`, `RawIngest`, `AuditLog` data in DB. | 0 |
 
-**Overall P0 Verified Completion:** **0 / 40 verified acceptance criteria (0.0%)**  
-*(All build and startup blockers are resolved, and baseline checks pass; P0 feature verification awaits Phase 1.2+ vertical slice implementation.)*
+**Overall P0 Verified Completion:** **2 / 40 verified acceptance criteria (5.0%)**  
+*(Tasks `T0.1`–`T0.3`, `T1.1`, and `T1.2` verified complete (`30 passed` backend tests); `T1.3` Frontend Auth & Navigation and `T2.1`+ domain slices remain pending.)*
