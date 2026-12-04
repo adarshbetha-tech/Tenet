@@ -1,29 +1,74 @@
-# Intelligent Financial Management Ecosystem (`UPI-Smart`)
+# FinSight — Intelligent Financial Management Ecosystem
 
-An AI-powered financial management ecosystem spanning **four dedicated workspaces**—**Personal Finance**, **Minor Finance**, **Parent Finance**, and **Business Finance**—built on a modular Next.js 14 + FastAPI + SQLAlchemy monolith with a centralized, explainable AI intelligence engine and real-time in-app WebSocket notifications.
+**FinSight** is an AI-powered financial management platform built across **four isolated workspaces**—**Personal Finance**, **Minor Finance**, **Parent Finance**, and **Business Finance**—using a Next.js 14 App Router frontend, same-origin `HttpOnly` cookie BFF auth layer, FastAPI async backend, Alembic-managed integer minor-unit (`BigInteger` paise) ledgers, and deterministic ML financial intelligence.
 
-> [!IMPORTANT]
-> **Current Implementation State:** The Round 0 prototype has been stabilized (`T0.2`, `T0.3`, plus Geist/Tailwind v3/Nova UI design system primitives), **but multi-workspace isolation, Minor/Parent separate workspaces, WebSockets, Gemini AI assistant, and persistent Business/Family APIs are in planning (`P0-1`+)**. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) and [docs/TASKS.md](docs/TASKS.md) for what is verified vs. not yet implemented.
-> **Simulation Notice:** All banking feeds, UPI references, and Minor payment approvals use **synthetic INR demo data** and **simulated payment workflows** only. No live banking or real money transfers are performed.
+> **Simulation Notice:** All banking feeds, UPI references, and Minor payment approvals operate on **synthetic INR demo data** and **simulated payment workflows**. No live banking rails or real money transfers are connected.
 
 ---
 
-## Four Dedicated Workspaces
+## Core Capabilities & Four Workspaces
 
 | Workspace | Target Persona | Key Capabilities |
 |---|---|---|
-| **Personal Finance** | Individual earner | Multi-account tracking, transaction management, AI categorization, expense analysis, recurring detection, budgets, savings goals, financial health score, forecasting & recommendations |
-| **Minor Finance** | Teen / Dependent | Authorized parent account linking, digital allowances, transaction log, spending limits, savings goals, transaction approval requests, age-appropriate tips & financial education |
-| **Parent Finance** | Parent / Guardian | Manage multiple linked minor accounts, configure allowances/limits/blocklists, monitor authorized minor spend, unusual spending alerts, real-time WebSocket notifications, approve/reject restricted transactions (default threshold **₹3,000**, configurable) |
-| **Business Finance** | MSME / Kirana owner | Business account tracking, transaction management, sales management, inventory management, invoice generation, profit & loss analysis, 30/60/90-day cash-flow forecasting, revenue/profit goals, unusual expenditure alerts |
+| **Personal Finance** | Individual earner | Bento overview (Recurring Payments calendar, toggleable Banks balance & smooth area chart, Account cards with CSV export, Recent Transactions with inline tagging), multi-account tracking, budgets & goals |
+| **Minor Finance** | Teen / Dependent | Explicit parent workspace linking (`parent_minor_links`), digital allowance tracking, spending caps, savings goals, and restricted approval requests |
+| **Parent Finance** | Parent / Guardian | Manage multiple linked minor accounts, configure allowances/limits/blocklists, and enforce configurable approval thresholds (default **₹3,000** / `300000` paise) |
+| **Business Finance** | MSME / Kirana owner | Strictly isolated business accounts, transactions, sales, inventory, GST invoicing, P&L analysis, and 30/60/90-day cash-flow forecasting |
+
+### Authentication & Security
+- **Mobile Number + 6-Digit OTP Flow:** UPI-style `/login` and `/register` authentication using Indian 10-digit mobile numbers (`+91`), HMAC-SHA256 signed OTP challenges (`/api/v1/auth/otp/{request,verify-login,verify-register}`), single-use replay prevention (`revoked_tokens`), and `HttpOnly` cookie + CSRF BFF session handling (zero JWTs in `localStorage`).
+  - **How OTP Works in Local / Demo Mode:** Because external SMS gateways are not connected in local development, requesting an OTP returns `otp_delivery_mode: "in_app_demo"` and renders the server-generated 6-digit OTP inside an on-screen SMS verification banner (with an **Auto-fill** helper). In `ENVIRONMENT=production`, `demo_otp` is suppressed and an SMS provider integration is required.
+  - **Quick Demo Sign-In:** Visit `/login` with seeded mobile number `9876543210` (or register any new 10-digit mobile number at `/register`) to verify OTP and enter `/dashboard`.
+- **Server-Side RBAC & Isolation:** Every API endpoint enforces active workspace membership (`get_active_workspace_context`), role permissions, and explicit `parent_minor_links` authorization.
+- **Exact Money Math:** Balances and monetary totals use `BigInteger` paise (`amount_minor`) and `Decimal` (`ROUND_HALF_UP`) in Python/SQL—never floating-point arithmetic or LLM-computed math.
 
 ---
 
-## Technology Stack (Stabilized Baseline)
+## Technology Stack
 
-- **Frontend (`frontend/`):** Next.js `14.2.35` (App Router), React `18.3.1`, TypeScript `5.6.3` (`strict: true`), Tailwind CSS `3.4.14`, `geist` (`1.9.2`), shadcn/ui Base UI Nova (`@base-ui/react`, 14 UI primitives ready), Aceternity UI components, Recharts, Lucide Icons, ESLint (`eslint@8.57.1`, `eslint-config-next@14.2.35`).
-- **Backend (`backend/`):** FastAPI, Uvicorn, SQLAlchemy 2 Async (`aiosqlite` / `asyncpg`), Alembic (`1.13.3+`, initialization scheduled in `T1.1`), Pydantic v2, Argon2 (`passlib`), JWT (`python-jose`), Pandas, OpenPyXL, Scikit-learn (`TF-IDF + Logistic Regression`, anomaly/statistical modules; Isolation Forest & Gemini integration planned).
-- **Database & Infra:** SQLite (`sqlite+aiosqlite:///./upi_smart.db`) for zero-Docker local dev; PostgreSQL 16 + Redis 7 in `docker-compose.yml` (`celery_worker` isolated under `profiles: ["async-worker"]` until async jobs exist).
+- **Frontend (`frontend/`):** Next.js `14.2.35` (App Router, `output: "standalone"`), React `18.3.1`, TypeScript `5.6.3` (`strict: true`), Tailwind CSS `3.4.14`, `Josefin Sans` (brand typography) + `Geist` (`geist/font`), shadcn/ui Base UI Nova (`@base-ui/react`), Recharts, Lucide Icons, Sonner, CMDK.
+- **Backend (`backend/`):** FastAPI, Uvicorn, SQLAlchemy 2 Async (`aiosqlite` / `asyncpg`), Alembic (`0001_round0_baseline` -> `0002_four_ws_money`), Pydantic v2, Argon2 (`passlib`), JWT (`python-jose`), Pandas, OpenPyXL, Scikit-learn (`TF-IDF + Logistic Regression`, statistical anomaly & recurring detectors).
+- **Database & Infra:** SQLite (`sqlite+aiosqlite:///./upi_smart.db`) for zero-Docker local development; PostgreSQL 16 + Redis 7 in `docker-compose.yml`.
+
+---
+
+## Local Development Setup
+
+### 1. Backend (`FastAPI` + SQLite)
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+# Configure backend/.env from ../.env.example (set SECRET_KEY and SQLite DATABASE_URL)
+.venv/bin/python -m alembic upgrade head
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8002
+```
+- Health: `http://127.0.0.1:8002/health` | Ping: `http://127.0.0.1:8002/api/v1/ping` | OpenAPI: `http://127.0.0.1:8002/docs`
+
+### 2. Frontend (`Next.js 14`)
+```bash
+cd frontend
+npm ci
+# Set NEXT_PUBLIC_API_URL=http://127.0.0.1:8002/api/v1 and BACKEND_INTERNAL_URL=http://127.0.0.1:8002/api/v1 in frontend/.env.local
+npm run dev
+```
+- App: `http://localhost:3000` (Demo mobile number: `9876543210` with on-screen dev OTP banner)
+
+---
+
+## Verification Suite
+```bash
+# Backend checks
+cd backend
+.venv/bin/python -m compileall -q app tests
+.venv/bin/python -m pytest -v
+
+# Frontend checks
+cd frontend
+./node_modules/.bin/tsc --noEmit
+npm run lint
+npm run build
+```
 
 ---
 
@@ -33,57 +78,11 @@ An AI-powered financial management ecosystem spanning **four dedicated workspace
 |---|---|
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Finalized P0/P1/P2 requirements, workspace features & measurable acceptance criteria |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Repository structure, 4-workspace architecture, approval flow & WebSocket notifications |
-| [docs/DATABASE.md](docs/DATABASE.md) | Current ORM inventory, target 4-workspace ER model, minor-unit money & Alembic plan |
-| [docs/API.md](docs/API.md) | Existing Round 0 API audit + target 4-workspace REST & WebSocket contract |
-| [docs/AI_ENGINE.md](docs/AI_ENGINE.md) | Centralized AI architecture, tech evaluation, explainability, confidence & Gemini guardrails |
-| [docs/UI_UX.md](docs/UI_UX.md) | Stabilized Nova design system, 4-workspace UX flows, accessibility & component inventory |
-| [docs/SECURITY.md](docs/SECURITY.md) | 4-workspace permissions matrix, parent-minor authorization, RBAC, 2FA & privacy controls |
-| [docs/RELIABILITY.md](docs/RELIABILITY.md) | Idempotency, atomic ledger postings, payment state machine & failure/retry simulation |
-| [docs/TESTING.md](docs/TESTING.md) | Test pyramid, P0 verification gates, workspace isolation & AI edge-case tests |
-| [docs/DEMO.md](docs/DEMO.md) | Reproducible hackathon demo script covering all 4 workspaces, ₹3,000 approval & AI |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Local SQLite/Docker setup & target production deployment topology |
+| [docs/DATABASE.md](docs/DATABASE.md) | ORM inventory, 4-workspace ER model, minor-unit money & Alembic migrations |
+| [docs/API.md](docs/API.md) | REST & WebSocket API contract |
+| [docs/AI_ENGINE.md](docs/AI_ENGINE.md) | Centralized AI architecture, explainability, confidence & Gemini guardrails |
+| [docs/UI_UX.md](docs/UI_UX.md) | Nova design system, 4-workspace UX flows, accessibility & component inventory |
+| [docs/SECURITY.md](docs/SECURITY.md) | 4-workspace permissions matrix, parent-minor authorization, RBAC & privacy controls |
+| [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | Verified implementation status across all tasks |
 | [docs/TASKS.md](docs/TASKS.md) | Dependency graph and ordered implementation backlog (`T0.1`–`T7.x`) |
-| [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) | Honest evidence-backed status: existing vs. missing functionality |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (accepted & proposed) |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | Chronological record of verified changes and doc updates |
-| [PROMPTS.md](PROMPTS.md) | Sequential vertical-slice implementation prompts for Antigravity |
-
----
-
-## Local Development Setup (Verified)
-
-### 1. Backend (SQLite Local Dev)
-```powershell
-cd backend
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# Create backend/.env from ../.env.example with a strong random SECRET_KEY and SQLite URLs
-.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-- Health: `http://127.0.0.1:8000/health` | Ping: `http://127.0.0.1:8000/api/v1/ping` | OpenAPI: `http://127.0.0.1:8000/docs`
-
-### 2. Frontend (`Next.js 14`)
-```powershell
-cd frontend
-npm ci
-# Create frontend/.env.local with NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
-npm run dev
-```
-> [!NOTE]
-> On Windows inside OneDrive, if `next dev` hits `EINVAL: invalid argument, readlink` on `.next`, remove `frontend/.next` and restart `npm run dev`.
-
----
-
-## Verification Commands
-```powershell
-# Backend
-cd backend
-.\.venv\Scripts\python.exe -m compileall -q app tests
-.\.venv\Scripts\python.exe -m pytest -v
-
-# Frontend
-cd frontend
-npx tsc --noEmit
-npm run lint
-npm run build
-```
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | Chronological record of verified changes |

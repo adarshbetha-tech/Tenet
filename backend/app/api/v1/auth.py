@@ -1,12 +1,19 @@
-from datetime import datetime, timezone
+import hashlib
+import hmac
+import re
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from jose import jwt, JWTError
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.api.deps import get_current_user, get_current_user_with_token
+from app.core.config import settings
 from app.core.money import paise_to_rupees, rupees_to_paise
 from app.core.security import (
     create_access_token,
@@ -51,6 +58,118 @@ class RefreshRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
+
+
+class OtpRequestBody(BaseModel):
+    phone_number: str
+    purpose: str = "login"  # "login" | "register"
+
+
+class OtpVerifyLoginBody(BaseModel):
+    phone_number: str
+    challenge_token: str
+    otp_code: str
+
+
+class OtpVerifyRegisterBody(BaseModel):
+    full_name: str
+    phone_number: str
+    challenge_token: str
+    otp_code: str
+
+
+def _normalize_indian_mobile(raw: str) -> str:
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if not re.fullmatch(r"[6-9]\d{9}", digits):
+        raise HTTPException(
+            status_code=422,
+            detail="Please enter a valid 10-digit Indian mobile number.",
+        )
+    return f"+91{digits}"
+
+
+def _mask_phone(canonical: str) -> str:
+    return f"+91 ••••••{canonical[-4:]}"
+
+
+async def _find_user_by_mobile(db: AsyncSession, canonical: str) -> Optional[User]:
+    digits = canonical[-10:]
+    users = (await db.execute(select(User).where(User.phone_number.is_not(None)))).scalars().all()
+    for candidate in users:
+        c_digits = re.sub(r"\D", "", candidate.phone_number or "")
+        if len(c_digits) >= 10 and c_digits[-10:] == digits:
+            return candidate
+    return None
+
+
+def _hash_otp(challenge_id: str, purpose: str, phone: str, otp_code: str) -> str:
+    msg = f"{challenge_id}:{purpose}:{phone}:{otp_code}".encode("utf-8")
+    return hmac.new(settings.SECRET_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def _create_otp_challenge(phone: str, purpose: str) -> tuple[str, str]:
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
+    challenge_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=5)
+    payload = {
+        "exp": expire,
+        "iat": now,
+        "jti": challenge_id,
+        "type": "otp_challenge",
+        "phone": phone,
+        "purpose": purpose,
+        "otp_hash": _hash_otp(challenge_id, purpose, phone, otp_code),
+    }
+    token = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return token, otp_code
+
+
+async def _consume_otp_challenge(
+    db: AsyncSession,
+    challenge_token: str,
+    phone: str,
+    purpose: str,
+    otp_code: str,
+) -> tuple[str, datetime]:
+    try:
+        payload = jwt.decode(challenge_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OTP expired or invalid. Please request a new OTP.")
+
+    if (
+        payload.get("type") != "otp_challenge"
+        or payload.get("purpose") != purpose
+        or payload.get("phone") != phone
+    ):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="OTP challenge mismatch.")
+
+    jti = payload.get("jti")
+    if not jti:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid OTP challenge.")
+
+    used = (await db.execute(select(RevokedToken).where(RevokedToken.jti == jti))).scalars().first()
+    if used:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This OTP has already been used. Please request a new one.")
+
+    cleaned_otp = re.sub(r"\D", "", otp_code or "")
+    if len(cleaned_otp) != 6:
+        raise HTTPException(status_code=422, detail="Please enter the 6-digit OTP.")
+
+    expected_hash = payload.get("otp_hash", "")
+    actual_hash = _hash_otp(jti, purpose, phone, cleaned_otp)
+    if not hmac.compare_digest(expected_hash, actual_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect OTP code.")
+
+    exp_ts = payload.get("exp")
+    expires_at = (
+        datetime.fromtimestamp(exp_ts, tz=timezone.utc) if exp_ts else datetime.now(timezone.utc) + timedelta(minutes=5)
+    )
+    return jti, expires_at
 
 
 async def _fetch_user_workspaces(db: AsyncSession, user_id: str) -> list[dict]:
@@ -197,6 +316,180 @@ async def login(
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
+        },
+        workspaces=workspaces,
+    )
+
+
+@router.post("/otp/request")
+async def request_mobile_otp(req: OtpRequestBody, db: AsyncSession = Depends(get_db)):
+    purpose = (req.purpose or "login").strip().lower()
+    if purpose not in {"login", "register"}:
+        raise HTTPException(status_code=422, detail="OTP purpose must be 'login' or 'register'.")
+
+    canonical = _normalize_indian_mobile(req.phone_number)
+    existing_user = await _find_user_by_mobile(db, canonical)
+
+    if purpose == "login":
+        if not existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No account found with this mobile number. Please sign up first.",
+            )
+        if not existing_user.is_active:
+            raise HTTPException(status_code=400, detail="Account is deactivated")
+    else:
+        if existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this mobile number already exists. Please login instead.",
+            )
+
+    challenge_token, otp_code = _create_otp_challenge(canonical, purpose)
+    return {
+        "challenge_token": challenge_token,
+        "masked_phone": _mask_phone(canonical),
+        "expires_in": 300,
+        "purpose": purpose,
+        "otp_delivery_mode": "in_app_demo" if settings.ENVIRONMENT.lower() != "production" else "sms_gateway",
+        "demo_otp": otp_code if settings.ENVIRONMENT.lower() != "production" else None,
+    }
+
+
+@router.post("/otp/verify-login", response_model=TokenResponse)
+async def verify_mobile_otp_login(req: OtpVerifyLoginBody, db: AsyncSession = Depends(get_db)):
+    canonical = _normalize_indian_mobile(req.phone_number)
+    jti, expires_at = await _consume_otp_challenge(
+        db, req.challenge_token, canonical, "login", req.otp_code
+    )
+
+    user = await _find_user_by_mobile(db, canonical)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail="Account is deactivated")
+
+    db.add(RevokedToken(jti=jti, user_id=user.id, expires_at=expires_at))
+    db.add(
+        AuditLog(
+            user_id=user.id,
+            action="USER_LOGIN_OTP",
+            entity_type="user",
+            entity_id=user.id,
+            new_values={"phone_number": _mask_phone(canonical)},
+        )
+    )
+    await db.commit()
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    workspaces = await _fetch_user_workspaces(db, user.id)
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user={
+            "id": user.id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": user.role,
+            "phone_number": user.phone_number,
+        },
+        workspaces=workspaces,
+    )
+
+
+@router.post("/otp/verify-register", response_model=TokenResponse)
+async def verify_mobile_otp_register(req: OtpVerifyRegisterBody, db: AsyncSession = Depends(get_db)):
+    full_name = (req.full_name or "").strip()
+    if len(full_name) < 2:
+        raise HTTPException(status_code=422, detail="Full name must be at least 2 characters.")
+
+    canonical = _normalize_indian_mobile(req.phone_number)
+    jti, expires_at = await _consume_otp_challenge(
+        db, req.challenge_token, canonical, "register", req.otp_code
+    )
+
+    if await _find_user_by_mobile(db, canonical):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this mobile number already exists.",
+        )
+
+    synthetic_email = f"u{canonical[-10:]}@mobile.finsight.in"
+    user = User(
+        email=synthetic_email,
+        hashed_password=get_password_hash(secrets.token_urlsafe(24)),
+        full_name=full_name,
+        role="personal",
+        phone_number=canonical,
+        is_active=True,
+        is_verified=True,
+    )
+    db.add(user)
+    await db.flush()
+    db.add(RevokedToken(jti=jti, user_id=user.id, expires_at=expires_at))
+
+    personal_ws = Workspace(
+        name=f"{full_name}'s Personal Finance",
+        workspace_type="personal",
+        owner_user_id=user.id,
+        currency="INR",
+        is_active=True,
+    )
+    db.add(personal_ws)
+    await db.flush()
+
+    db.add(
+        WorkspaceMembership(
+            workspace_id=personal_ws.id,
+            user_id=user.id,
+            role="owner",
+            status="active",
+        )
+    )
+
+    initial_minor = rupees_to_paise(50000)
+    account = Account(
+        workspace_id=personal_ws.id,
+        user_id=user.id,
+        account_name="HDFC Primary (Simulated)",
+        account_number_mask="XX1001",
+        bank_name="HDFC Bank",
+        account_type="savings",
+        available_balance_minor=initial_minor,
+        posted_balance_minor=initial_minor,
+        currency="INR",
+        is_simulated=True,
+        is_active=True,
+    )
+    db.add(account)
+    db.add(
+        AuditLog(
+            workspace_id=personal_ws.id,
+            user_id=user.id,
+            action="USER_REGISTER_OTP",
+            entity_type="user",
+            entity_id=user.id,
+            new_values={"phone_number": _mask_phone(canonical), "workspace_id": personal_ws.id},
+        )
+    )
+    await db.commit()
+    await db.refresh(user)
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    workspaces = await _fetch_user_workspaces(db, user.id)
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user={
+            "id": user.id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": user.role,
+            "phone_number": user.phone_number,
         },
         workspaces=workspaces,
     )

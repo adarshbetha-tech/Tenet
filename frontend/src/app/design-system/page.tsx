@@ -38,6 +38,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { BudgetBar } from "@/components/ui/budget-bar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import {
   Table,
   TableBody,
@@ -175,12 +176,10 @@ export default function DesignSystemPage() {
       {/* Top Header */}
       <header className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-md px-6 py-4 flex items-center justify-between">
         <div className="flex items-center space-x-3">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-bold shadow-fintech-glow">
-            ₹
-          </div>
+          <BrandLogo size="md" />
           <div>
             <h1 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-              UPI-Smart <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-mono font-medium">Design System</span>
+              <span className="font-brand font-bold">FinSight</span> <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-mono font-medium">Design System</span>
             </h1>
             <p className="text-xs text-muted-foreground">Precision fintech tokens, components, and Indian formatting</p>
           </div>

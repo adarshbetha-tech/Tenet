@@ -4,7 +4,6 @@ import * as React from "react";
 import { CheckCircle2, Link2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -105,7 +104,7 @@ export default function MinorParentLinkPage() {
                   <ShieldAlert className="h-4 w-4 text-primary" />
                   <span className="font-semibold text-sm">Active Parental Controls</span>
                 </div>
-                <Badge variant="income">Active Link</Badge>
+                <CheckCircle2 className="h-4 w-4 text-primary" aria-label="Active Link" />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-lg border p-3">

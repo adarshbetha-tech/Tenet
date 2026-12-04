@@ -39,7 +39,7 @@ export default function AccountsPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [accName, setAccName] = React.useState("");
   const [bankName, setBankName] = React.useState("");
-  const [mask, setMask] = React.useState("XX1234");
+  const [mask, setMask] = React.useState("");
   const [creating, setCreating] = React.useState(false);
 
   const canCreate =
@@ -119,7 +119,7 @@ export default function AccountsPage() {
                   <Input
                     value={accName}
                     onChange={(e) => setAccName(e.target.value)}
-                    placeholder="e.g. HDFC Savings Reserve"
+                    placeholder="Enter account label"
                     required
                   />
                 </div>
@@ -128,7 +128,7 @@ export default function AccountsPage() {
                   <Input
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
-                    placeholder="HDFC Bank"
+                    placeholder="Enter bank name"
                     required
                   />
                 </div>
@@ -137,7 +137,7 @@ export default function AccountsPage() {
                   <Input
                     value={mask}
                     onChange={(e) => setMask(e.target.value)}
-                    placeholder="XX4392"
+                    placeholder="Enter masked account number"
                     required
                   />
                 </div>

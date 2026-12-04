@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { ShieldCheck, Users, Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -63,9 +62,11 @@ export default function ParentDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <Badge variant="upi" className="mb-1">Parent Finance Workspace</Badge>
-          <h1 className="text-2xl font-bold tracking-tight">{activeWorkspace?.name || "Parent Finance"}</h1>
-          <p className="text-xs text-muted-foreground">
+          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+            <Users className="h-6 w-6 text-primary" />
+            {activeWorkspace?.name || "Parent Finance"}
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
             Authorized oversight for explicitly linked minor accounts (default approval threshold ₹3,000).
           </p>
         </div>

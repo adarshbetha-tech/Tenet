@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
       POSTGRES_DB: upi_smart
     ports:
       - "5432:5432"
@@ -43,13 +43,13 @@ services:
       redis:
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgrespassword@postgres:5432/upi_smart
-      - SYNC_DATABASE_URL=postgresql://postgres:postgrespassword@postgres:5432/upi_smart
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-postgrespassword}@postgres:5432/upi_smart
+      - SYNC_DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgrespassword}@postgres:5432/upi_smart
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=super-secret-jwt-encryption-key-for-upi-smart-production-minimum-32-chars
-      - ENVIRONMENT=production
+      - SECRET_KEY=${SECRET_KEY:-finsight-local-compose-secret-change-in-prod-32chars}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
       - ALLOWED_ORIGINS=http://localhost:3000
     ports:
       - "8000:8000"
@@ -70,12 +70,12 @@ services:
       redis:
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgrespassword@postgres:5432/upi_smart
-      - SYNC_DATABASE_URL=postgresql://postgres:postgrespassword@postgres:5432/upi_smart
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-postgrespassword}@postgres:5432/upi_smart
+      - SYNC_DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgrespassword}@postgres:5432/upi_smart
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=super-secret-jwt-encryption-key-for-upi-smart-production-minimum-32-chars
+      - SECRET_KEY=${SECRET_KEY:-finsight-local-compose-secret-change-in-prod-32chars}
 
   frontend:
     build:
@@ -87,6 +87,7 @@ services:
       - backend
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+      - BACKEND_INTERNAL_URL=http://backend:8000/api/v1
     ports:
       - "3000:3000"
 

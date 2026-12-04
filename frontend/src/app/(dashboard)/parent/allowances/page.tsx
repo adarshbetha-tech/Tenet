@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Coins, ShieldAlert } from "lucide-react";
+import { CheckCircle2, Coins, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -120,7 +120,7 @@ export default function ParentAllowancesPage() {
                       Current Allowance: {formatInr(m.allowance_amount_minor)}
                     </p>
                   </div>
-                  <Badge variant="income">Active</Badge>
+                  <CheckCircle2 className="h-4 w-4 text-primary" aria-label="Active" />
                 </div>
                 <div className="flex items-end gap-2">
                   <div className="flex-1 space-y-1">

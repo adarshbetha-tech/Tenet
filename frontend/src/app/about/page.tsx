@@ -12,25 +12,27 @@ export default function AboutPage() {
         </Link>
 
         <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight">About UPI-Smart (Fintech 2.0)</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            About <span className="font-brand">FinSight</span>
+          </h1>
           <p className="text-sm text-muted-foreground">
-            An Intelligent Financial Management Ecosystem unifying Personal, Minor, Parent, and Small-Business workflows on deterministic INR ledgers.
+            Unified INR financial management for Personal, Family, and Business accounts.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Card className="p-5 space-y-2">
             <Layers className="h-5 w-5 text-primary" />
-            <h2 className="font-semibold text-sm">Four Isolated Workspaces</h2>
+            <h2 className="font-semibold text-sm">Dedicated Workspaces</h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Personal, Minor, Parent, and Business workspaces enforce strict server-side membership boundaries and authorized parent–minor consent links.
+              Separate Personal, Minor, Parent, and Business spaces with role-based access controls.
             </p>
           </Card>
           <Card className="p-5 space-y-2">
             <Sparkles className="h-5 w-5 text-emerald-500" />
-            <h2 className="font-semibold text-sm">Explainable Intelligence</h2>
+            <h2 className="font-semibold text-sm">Actionable Clarity</h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Every balance, GST calculation, Z-score outlier, and cash-flow forecast executes deterministically in Python minor units (paise).
+              Track balances, recurring bills, spending trends, and cash-flow projections in real time.
             </p>
           </Card>
         </div>
@@ -38,7 +40,7 @@ export default function AboutPage() {
         <Card className="p-5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
             <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
-            <span>Synthetic demonstration prototype only — never connects live banking rails.</span>
+            <span>Protected with OTP verification and workspace isolation.</span>
           </div>
           <Link href="/register">
             <Button size="sm">Get Started</Button>

@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { Coins, Link2, ShieldAlert, Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -64,9 +63,11 @@ export default function MinorDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <Badge variant="income" className="mb-1">Minor Finance Workspace</Badge>
-          <h1 className="text-2xl font-bold tracking-tight">{activeWorkspace?.name || "Minor Finance"}</h1>
-          <p className="text-xs text-muted-foreground">
+          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+            <Coins className="h-6 w-6 text-primary" />
+            {activeWorkspace?.name || "Minor Finance"}
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
             Server-verified minor workspace view. Parent permissions and limits are read-only here.
           </p>
         </div>

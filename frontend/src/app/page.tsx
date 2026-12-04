@@ -3,57 +3,80 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
   ArrowRight,
-  Bot,
   Building2,
+  CalendarClock,
   Coins,
+  Info,
+  Layers,
   Menu,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Target,
+  TrendingUp,
   Users,
   Wallet,
   X,
 } from "lucide-react";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { TextHoverEffect } from "@/components/ui/text-hover-effect";
 import { SafeCubesBackground } from "@/components/ui/safe-cubes-bg";
 import { useAuth } from "@/components/providers/auth-provider";
 
-const WORKSPACE_OVERVIEW = [
+const SOLVED_PROBLEMS = [
   {
-    title: "Personal Finance",
     icon: Wallet,
-    accent: "bg-indigo-500/10 text-indigo-500",
+    title: "Scattered Accounts & UPI Noise",
     description:
-      "Multi-account ledger tracking, UPI statement ingestion, expense analytics, monthly budgets, savings goals & health scoring.",
-    tags: ["Accounts & Ledger", "Budgets & Goals", "Health Score"],
+      "Unifies multiple bank balances and high-frequency UPI spends into a single live ledger with automatic categorization.",
   },
   {
-    title: "Minor Finance",
+    icon: CalendarClock,
+    title: "Missed Bills & Surprise Renewals",
+    description:
+      "Maps rent, EMIs, and recurring subscriptions onto a monthly calendar so upcoming obligations are always visible.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Unchecked Teen & Family Spend",
+    description:
+      "Gives parents configurable allowances, merchant controls, and ₹3,000+ approval workflows while helping minors build savings habits.",
+  },
+  {
+    icon: TrendingUp,
+    title: "MSME Cash-Flow Blind Spots",
+    description:
+      "Separates business revenue, GST invoicing, inventory movements, and 30/60/90-day cash-flow projections from personal money.",
+  },
+];
+
+const WORKSPACES = [
+  {
+    icon: Wallet,
+    name: "Personal",
+    accent: "bg-teal-500/15 text-teal-400",
+    summary: "Bank balance aggregation, recurring bill calendar, budgets, and savings goals.",
+  },
+  {
     icon: Coins,
-    accent: "bg-emerald-500/10 text-emerald-500",
-    description:
-      "Linked digital allowances, spending limits, savings goals, transaction approval requests & age-appropriate financial education.",
-    tags: ["Allowance Caps", "Savings Goals", "Financial Learning"],
+    name: "Minor",
+    accent: "bg-emerald-500/15 text-emerald-400",
+    summary: "Guided digital allowance, spending caps, savings targets, and approval requests.",
   },
   {
-    title: "Parent Finance",
     icon: Users,
-    accent: "bg-sky-500/10 text-sky-500",
-    description:
-      "Manage multiple linked minors, configure allowances & blocklists, monitor authorized spend & approve requests above ₹3,000.",
-    tags: ["Multi-Minor Oversight", "₹3,000 Threshold", "Live Alerts"],
+    name: "Parent",
+    accent: "bg-cyan-500/15 text-cyan-400",
+    summary: "Multi-minor oversight, real-time spend alerts, and instant approval decisions.",
   },
   {
-    title: "Business Finance",
     icon: Building2,
-    accent: "bg-amber-500/10 text-amber-500",
-    description:
-      "Small-business accounts, sales & inventory management, GST invoicing, Profit & Loss analysis & 30/60/90-day cash-flow forecasts.",
-    tags: ["Sales & Inventory", "Invoices & P&L", "Cash Flow"],
+    name: "Business",
+    accent: "bg-amber-500/15 text-amber-400",
+    summary: "Business accounts, sales, inventory, GST invoices, P&L, and cash-flow planning.",
   },
 ];
 
@@ -63,65 +86,83 @@ export default function HomePage() {
 
   const isAuthenticated = status === "authenticated";
 
+  const scrollToSection = (id: string) => {
+    setMobileMenuOpen(false);
+    if (typeof document !== "undefined") {
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between selection:bg-primary/20">
-      {/* Header */}
-      <header className="border-b border-border/80 px-4 sm:px-8 py-4 backdrop-blur-md sticky top-0 z-50 bg-background/90">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center space-x-3">
-            <div className="h-9 w-9 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-black text-lg shadow-fintech-glow">
-              ₹
-            </div>
-            <div>
-              <span className="font-bold text-lg sm:text-xl tracking-tight text-foreground">
-                UPI-Smart
-              </span>
-              <span className="ml-2 text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">
-                Ecosystem 2.0
-              </span>
-            </div>
+    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between selection:bg-primary/25">
+      {/* Header: Brand + Section Anchors + Auth Actions */}
+      <header className="border-b border-border/80 px-4 sm:px-8 py-3.5 backdrop-blur-xl sticky top-0 z-50 bg-background/85">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center space-x-2.5 shrink-0">
+            <BrandLogo size="lg" />
+            <span className="font-brand font-bold text-xl sm:text-2xl tracking-tight text-foreground">
+              FinSight
+            </span>
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center space-x-6 text-sm font-medium text-muted-foreground">
-            <Link href="/about" className="hover:text-foreground transition-colors">
-              About
-            </Link>
-            <Link href="/help" className="hover:text-foreground transition-colors">
-              Help
-            </Link>
-            <Link href="/privacy" className="hover:text-foreground transition-colors">
-              Privacy
-            </Link>
-            <Link href="/design-system" className="hover:text-foreground transition-colors">
-              Design System
-            </Link>
+          {/* Same-page smooth navigation */}
+          <nav
+            aria-label="Landing Sections"
+            className="hidden md:flex items-center gap-1 rounded-xl border border-border/80 bg-card/70 p-1"
+          >
+            <a
+              href="#what-we-solve"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("what-we-solve");
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+            >
+              <Target className="h-3.5 w-3.5 text-primary" />
+              <span>What We Solve</span>
+            </a>
+            <a
+              href="#workspaces"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("workspaces");
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+            >
+              <Layers className="h-3.5 w-3.5 text-primary" />
+              <span>Workspaces</span>
+            </a>
+            <a
+              href="#about-us"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("about-us");
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+            >
+              <Info className="h-3.5 w-3.5 text-primary" />
+              <span>About Us</span>
+            </a>
           </nav>
 
-          {/* Right Auth & Theme Actions */}
-          <div className="hidden md:flex items-center space-x-2.5">
-            <ThemeToggle showLabel />
+          {/* Right Auth Actions */}
+          <div className="hidden md:flex items-center space-x-2.5 shrink-0">
             {isAuthenticated ? (
-              <Link href="/select-workspace">
-                <Button size="sm" className="gap-1.5 font-semibold">
-                  Open Workspaces
+              <Link href="/dashboard">
+                <Button size="sm" className="gap-1.5 font-semibold rounded-xl">
+                  Open Dashboard
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </Link>
             ) : (
               <>
                 <Link href="/login">
-                  <Button variant="outline" size="sm">
+                  <Button variant="outline" size="sm" className="rounded-xl">
                     Login
                   </Button>
                 </Link>
                 <Link href="/register">
-                  <Button variant="secondary" size="sm">
-                    Sign Up
-                  </Button>
-                </Link>
-                <Link href="/register">
-                  <Button size="sm" className="gap-1.5 font-semibold">
+                  <Button size="sm" className="gap-1.5 font-semibold rounded-xl">
                     Get Started
                     <ArrowRight className="w-4 h-4" />
                   </Button>
@@ -131,8 +172,7 @@ export default function HomePage() {
           </div>
 
           {/* Mobile Menu Toggle */}
-          <div className="flex md:hidden items-center gap-2">
-            <ThemeToggle />
+          <div className="flex md:hidden items-center">
             <Button
               type="button"
               variant="outline"
@@ -148,25 +188,37 @@ export default function HomePage() {
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="md:hidden pt-4 pb-2 border-t border-border mt-3 space-y-3">
-            <div className="flex flex-col space-y-2 text-sm">
-              <Link href="/about" className="px-2 py-1.5 rounded hover:bg-muted">
-                About Platform
-              </Link>
-              <Link href="/help" className="px-2 py-1.5 rounded hover:bg-muted">
-                Help & Support
-              </Link>
-              <Link href="/privacy" className="px-2 py-1.5 rounded hover:bg-muted">
-                Privacy Policy
-              </Link>
-              <Link href="/terms" className="px-2 py-1.5 rounded hover:bg-muted">
-                Terms of Use
-              </Link>
+            <div className="flex flex-col space-y-1.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => scrollToSection("what-we-solve")}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+              >
+                <Target className="h-3.5 w-3.5 text-primary" />
+                What We Solve
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("workspaces")}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+              >
+                <Layers className="h-3.5 w-3.5 text-primary" />
+                Workspaces
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection("about-us")}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+              >
+                <Info className="h-3.5 w-3.5 text-primary" />
+                About Us
+              </button>
             </div>
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-border/70">
               {isAuthenticated ? (
-                <Link href="/select-workspace" className="w-full">
+                <Link href="/dashboard" className="w-full">
                   <Button className="w-full gap-1.5">
-                    Open Workspaces <ArrowRight className="w-4 h-4" />
+                    Open Dashboard <ArrowRight className="w-4 h-4" />
                   </Button>
                 </Link>
               ) : (
@@ -177,7 +229,7 @@ export default function HomePage() {
                     </Button>
                   </Link>
                   <Link href="/register" className="flex-1">
-                    <Button className="w-full">Sign Up</Button>
+                    <Button className="w-full">Get Started</Button>
                   </Link>
                 </>
               )}
@@ -186,137 +238,159 @@ export default function HomePage() {
         )}
       </header>
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-border/60">
+      {/* Hero Entryway — fills viewport on initial load */}
+      <section className="relative min-h-[calc(100vh-4.25rem)] flex flex-col items-center justify-center overflow-hidden border-b border-border/70 px-6 py-16">
         <SafeCubesBackground />
-        <div className="relative z-10 max-w-6xl mx-auto px-6 py-14 sm:py-20 text-center space-y-7">
-          <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full border border-primary/25 bg-card/80 backdrop-blur text-primary text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Four Workspaces • Deterministic INR Ledger • Explainable AI</span>
-          </div>
-
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground max-w-4xl mx-auto leading-tight">
-            Unified Financial Intelligence for{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-500 via-emerald-400 to-sky-400">
-              Personal, Family & Business
+        <div className="relative z-10 max-w-3xl mx-auto text-center space-y-7 my-auto">
+          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-foreground leading-tight">
+            Clear Control Over{" "}
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-teal-400 via-emerald-300 to-cyan-400">
+              Every Rupee
             </span>
           </h1>
 
-          <p className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-            Built for Indian INR finances (₹ Lakhs & Crores) with four server-isolated workspaces, parent–minor guardrails, integer minor-unit precision, and explainable ML insights using synthetic demo data.
+          <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto leading-relaxed">
+            Manage personal bank accounts, recurring bills, family allowances, and business cash flow in one calm workspace.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Link href={isAuthenticated ? "/select-workspace" : "/register"}>
-              <Button size="lg" className="gap-2 font-semibold shadow-lg shadow-primary/20">
-                {isAuthenticated ? "Go to Workspace Selector" : "Get Started"}
-                <ArrowRight className="w-4 h-4" />
-              </Button>
-            </Link>
-            {!isAuthenticated && (
-              <Link href="/login">
-                <Button variant="outline" size="lg">
-                  Sign In to Account
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            {isAuthenticated ? (
+              <Link href="/dashboard" className="w-full sm:w-auto">
+                <Button size="lg" className="w-full sm:w-auto gap-2 font-semibold rounded-xl shadow-lg shadow-primary/20">
+                  Go to Dashboard
+                  <ArrowRight className="w-4 h-4" />
                 </Button>
               </Link>
+            ) : (
+              <>
+                <Link href="/login" className="w-full sm:w-auto">
+                  <Button size="lg" className="w-full sm:w-auto gap-2 font-semibold rounded-xl shadow-lg shadow-primary/20">
+                    <Smartphone className="w-4 h-4" />
+                    Login with Mobile OTP
+                  </Button>
+                </Link>
+                <Link href="/register" className="w-full sm:w-auto">
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto rounded-xl gap-1.5">
+                    Create Account
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                </Link>
+              </>
             )}
-            <Link href="/about">
-              <Button variant="ghost" size="lg">
-                Explore Platform Architecture
-              </Button>
-            </Link>
-          </div>
-
-          {/* Subtle Brand Hover Accent */}
-          <div className="h-24 sm:h-28 max-w-2xl mx-auto pt-4 opacity-80">
-            <TextHoverEffect text="UPI-SMART" />
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => scrollToSection("what-we-solve")}
+          className="relative z-10 mt-10 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition-colors"
+        >
+          <span>Explore what we solve</span>
+          <ArrowDown className="h-3.5 w-3.5 animate-bounce" />
+        </button>
       </section>
 
-      {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-6 py-16 space-y-16 w-full">
-        {/* Four Financial Workspaces */}
-        <section className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <Badge variant="outline" className="mb-2 font-mono text-[10px] uppercase">
-                Four Isolated Workspaces
-              </Badge>
+      {/* Main Same-Page Sections */}
+      <main className="max-w-6xl mx-auto px-6 py-16 space-y-20 w-full">
+        {/* Section 1: What We Solve */}
+        <section id="what-we-solve" className="scroll-mt-24 space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <div className="flex items-center gap-2.5">
+              <span className="h-8 w-8 rounded-lg bg-secondary border border-border flex items-center justify-center text-primary shrink-0">
+                <Target className="h-4 w-4" />
+              </span>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Dedicated Experiences, Strictly Authorized
+                What We Solve
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground max-w-md">
-              Server-side RBAC keeps Personal, Minor, Parent, and Business data strictly compartmentalized via workspace memberships and linked consent.
+            <p className="text-sm text-muted-foreground">
+              From high-frequency UPI payments to family guardrails and small-business liquidity, FinSight brings structure without complexity.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {WORKSPACE_OVERVIEW.map((ws) => {
-              const Icon = ws.icon;
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            {SOLVED_PROBLEMS.map((item) => {
+              const Icon = item.icon;
               return (
                 <Card
-                  key={ws.title}
-                  className="p-5 space-y-3 bg-card/70 hover:border-primary/40 transition-colors flex flex-col justify-between"
+                  key={item.title}
+                  className="p-6 rounded-2xl border-border/80 bg-card/80 hover:border-primary/40 transition-colors space-y-3"
                 >
-                  <div className="space-y-3">
-                    <div className={`p-2.5 rounded-xl w-fit ${ws.accent}`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <h3 className="font-bold text-base text-foreground">{ws.title}</h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {ws.description}
-                    </p>
+                  <div className="h-10 w-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
+                    <Icon className="h-5 w-5" />
                   </div>
-                  <div className="pt-2 flex flex-wrap gap-1.5 text-[11px] font-mono text-muted-foreground">
-                    {ws.tags.map((tag) => (
-                      <span key={tag} className="bg-secondary px-2 py-0.5 rounded">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  <h3 className="text-base font-bold text-foreground">{item.title}</h3>
+                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                    {item.description}
+                  </p>
                 </Card>
               );
             })}
           </div>
         </section>
 
-        {/* AI Intelligence & Security Overview */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Card className="p-6 space-y-3">
+        {/* Section 2: Workspaces */}
+        <section id="workspaces" className="scroll-mt-24 space-y-8">
+          <div className="max-w-2xl space-y-2">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-500">
-                <Bot className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-base">Centralized Explainable AI Engine</h3>
+              <span className="h-8 w-8 rounded-lg bg-secondary border border-border flex items-center justify-center text-primary shrink-0">
+                <Layers className="h-4 w-4" />
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                Four Workspaces
+              </h2>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Combines Scikit-learn TF-IDF + Logistic Regression categorization, Z-score/IQR outlier & duplicate detection, empirical cash-flow forecasting with confidence intervals, and grounded assistant narratives. Financial sums remain 100% deterministic in Python/SQL minor units.
-            </p>
-            <div className="flex flex-wrap gap-2 text-[11px] font-mono text-muted-foreground pt-1">
-              <span className="bg-secondary px-2 py-0.5 rounded">Deterministic Minor Units</span>
-              <span className="bg-secondary px-2 py-0.5 rounded">Confidence Review Flags</span>
-            </div>
-          </Card>
+          </div>
 
-          <Card className="p-6 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-500">
-                <ShieldCheck className="w-5 h-5" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {WORKSPACES.map((ws) => {
+              const Icon = ws.icon;
+              return (
+                <Card
+                  key={ws.name}
+                  className="p-5 rounded-2xl border-border/80 bg-card/80 hover:border-primary/40 transition-colors space-y-3"
+                >
+                  <div className={`h-9 w-9 rounded-xl flex items-center justify-center ${ws.accent}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <h3 className="text-base font-bold">{ws.name}</h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">{ws.summary}</p>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 3: About Us */}
+        <section id="about-us" className="scroll-mt-24">
+          <Card className="p-6 sm:p-10 rounded-3xl border-border/80 bg-card/90 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+            <div className="md:col-span-8 space-y-3">
+              <div className="flex items-center gap-2.5">
+                <span className="h-8 w-8 rounded-lg bg-secondary border border-border flex items-center justify-center text-primary shrink-0">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                  About <span className="font-brand">FinSight</span>
+                </h2>
               </div>
-              <h3 className="font-bold text-base">Security, Privacy & Prototype Transparency</h3>
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                FinSight is built around a simple belief: managing money across yourself, your family, and your business shouldn&apos;t require juggling five disconnected spreadsheets or apps. We combine instant mobile OTP access, clear INR ledgers, recurring payment visibility, and role-safe workspaces into one calm financial home.
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Argon2 password hashing, HttpOnly cookie sessions backed by FastAPI JWT revocation, CSRF protection, immutable audit logging, and parent-minor invite consent. Hackathon prototype operates on synthetic INR data only—no live bank credentials stored.
-            </p>
-            <div className="flex items-center gap-4 pt-1 text-xs">
-              <Link href="/privacy" className="text-primary hover:underline font-medium">
-                Privacy Policy &rarr;
+            <div className="md:col-span-4 flex flex-col sm:flex-row md:flex-col gap-3">
+              <Link href={isAuthenticated ? "/dashboard" : "/register"} className="w-full">
+                <Button className="w-full h-11 rounded-xl font-semibold gap-2">
+                  {isAuthenticated ? "Open Your Dashboard" : "Get Started Free"}
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
               </Link>
-              <Link href="/terms" className="text-primary hover:underline font-medium">
-                Terms of Use &rarr;
-              </Link>
+              {!isAuthenticated && (
+                <Link href="/login" className="w-full">
+                  <Button variant="outline" className="w-full h-11 rounded-xl">
+                    Sign In with OTP
+                  </Button>
+                </Link>
+              )}
             </div>
           </Card>
         </section>
@@ -325,27 +399,33 @@ export default function HomePage() {
       {/* Footer */}
       <footer className="border-t border-border/80 px-6 py-6 text-xs text-muted-foreground">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span>
-            UPI-Smart &bull; Intelligent Financial Management Ecosystem (Synthetic Demo Prototype)
-          </span>
-          <div className="flex flex-wrap items-center gap-4">
-            <Link href="/about" className="hover:text-foreground">
-              About
-            </Link>
+          <span className="font-brand font-semibold text-foreground">FinSight</span>
+          <div className="flex flex-wrap items-center gap-5">
+            <a
+              href="#what-we-solve"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("what-we-solve");
+              }}
+              className="hover:text-foreground"
+            >
+              What We Solve
+            </a>
+            <a
+              href="#about-us"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("about-us");
+              }}
+              className="hover:text-foreground"
+            >
+              About Us
+            </a>
             <Link href="/privacy" className="hover:text-foreground">
               Privacy
             </Link>
             <Link href="/terms" className="hover:text-foreground">
               Terms
-            </Link>
-            <Link href="/help" className="hover:text-foreground">
-              Help
-            </Link>
-            <Link href="/login" className="hover:text-foreground">
-              Login
-            </Link>
-            <Link href="/register" className="hover:text-foreground">
-              Sign Up
             </Link>
           </div>
         </div>

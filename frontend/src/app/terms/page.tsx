@@ -15,7 +15,7 @@ export default function TermsPage() {
         </div>
         <Card className="p-6 space-y-4 text-xs text-muted-foreground leading-relaxed">
           <p>
-            <strong className="text-foreground">1. Demonstration Scope:</strong> UPI-Smart is an evaluation and hackathon prototype. Financial metrics, simulated approvals (including the default ₹3,000 Minor threshold), and cash-flow projections are illustrative and not investment, tax, or legal advice.
+            <strong className="text-foreground">1. Demonstration Scope:</strong> <span className="font-brand font-semibold">FinSight</span> is an evaluation and hackathon prototype. Financial metrics, simulated approvals (including the default ₹3,000 Minor threshold), and cash-flow projections are illustrative and not investment, tax, or legal advice.
           </p>
           <p>
             <strong className="text-foreground">2. Role Integrity:</strong> Users may not attempt to bypass workspace isolation or self-approve restricted Minor transactions. Server-side authorization supersedes any client UI state.

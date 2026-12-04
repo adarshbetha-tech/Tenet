@@ -483,3 +483,80 @@ def test_alembic_migration_preserves_existing_records(tmp_path):
 
     # 5. Re-upgrade cleanly to head
     _run_alembic("upgrade", "head")
+
+
+@pytest.mark.asyncio
+async def test_mobile_otp_register_and_login_flow(db_client):
+    client, _ = db_client
+
+    # Invalid mobile number rejected
+    bad_num = await client.post("/api/v1/auth/otp/request", json={"phone_number": "12345", "purpose": "register"})
+    assert bad_num.status_code == 422
+
+    # Unregistered login fails 404
+    unreg = await client.post("/api/v1/auth/otp/request", json={"phone_number": "9811223344", "purpose": "login"})
+    assert unreg.status_code == 404
+
+    # Register OTP request succeeds
+    reg_req = await client.post("/api/v1/auth/otp/request", json={"phone_number": "9811223344", "purpose": "register"})
+    assert reg_req.status_code == 200
+    reg_challenge = reg_req.json()
+    assert reg_challenge["demo_otp"] and len(reg_challenge["demo_otp"]) == 6
+
+    # Wrong OTP rejected
+    wrong_otp = await client.post(
+        "/api/v1/auth/otp/verify-register",
+        json={
+            "full_name": "Rohan Verma",
+            "phone_number": "9811223344",
+            "challenge_token": reg_challenge["challenge_token"],
+            "otp_code": "000000" if reg_challenge["demo_otp"] != "000000" else "111111",
+        },
+    )
+    assert wrong_otp.status_code == 401
+
+    # Valid OTP registers user + personal workspace
+    reg_ok = await client.post(
+        "/api/v1/auth/otp/verify-register",
+        json={
+            "full_name": "Rohan Verma",
+            "phone_number": "9811223344",
+            "challenge_token": reg_challenge["challenge_token"],
+            "otp_code": reg_challenge["demo_otp"],
+        },
+    )
+    assert reg_ok.status_code == 200
+    reg_data = reg_ok.json()
+    assert reg_data["user"]["phone_number"] == "+919811223344"
+    assert reg_data["workspaces"][0]["workspace_type"] == "personal"
+
+    # Replaying same OTP fails 401
+    replay = await client.post(
+        "/api/v1/auth/otp/verify-register",
+        json={
+            "full_name": "Rohan Verma",
+            "phone_number": "9811223344",
+            "challenge_token": reg_challenge["challenge_token"],
+            "otp_code": reg_challenge["demo_otp"],
+        },
+    )
+    assert replay.status_code == 401
+
+    # Duplicate register request fails 409
+    dup_req = await client.post("/api/v1/auth/otp/request", json={"phone_number": "9811223344", "purpose": "register"})
+    assert dup_req.status_code == 409
+
+    # Login OTP flow succeeds
+    login_req = await client.post("/api/v1/auth/otp/request", json={"phone_number": "+91 9811223344", "purpose": "login"})
+    assert login_req.status_code == 200
+    login_challenge = login_req.json()
+    login_ok = await client.post(
+        "/api/v1/auth/otp/verify-login",
+        json={
+            "phone_number": "9811223344",
+            "challenge_token": login_challenge["challenge_token"],
+            "otp_code": login_challenge["demo_otp"],
+        },
+    )
+    assert login_ok.status_code == 200
+    assert login_ok.json()["access_token"]

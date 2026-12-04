@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import {
   Dialog,
   DialogClose,
@@ -149,10 +150,8 @@ export default function SelectWorkspacePage() {
       <header className="border-b border-border px-6 py-4 bg-card/40 backdrop-blur">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-black text-sm">
-              ₹
-            </div>
-            <span className="font-bold text-base">UPI-Smart</span>
+            <BrandLogo size="md" />
+            <span className="font-brand font-bold text-lg tracking-tight">FinSight</span>
           </Link>
 
           <div className="flex items-center gap-2.5">
@@ -202,7 +201,7 @@ export default function SelectWorkspacePage() {
                     id="ws-name"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    placeholder="e.g. Sharma Kirana Store"
+                    placeholder="Enter workspace name"
                     required
                   />
                 </div>

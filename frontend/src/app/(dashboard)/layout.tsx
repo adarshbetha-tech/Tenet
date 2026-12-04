@@ -16,6 +16,21 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const { status } = useAuth();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = React.useState(false);
+
+  const isBentoHome = pathname === "/dashboard";
+
+  React.useEffect(() => {
+    setDesktopSidebarOpen(!isBentoHome);
+  }, [isBentoHome]);
+
+  const handleToggleSidebar = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileOpen((prev) => !prev);
+    } else {
+      setDesktopSidebarOpen((prev) => !prev);
+    }
+  };
 
   React.useEffect(() => {
     if (status === "unauthenticated") {
@@ -51,10 +66,17 @@ export default function DashboardLayout({
 
   return (
     <div className="min-h-screen flex bg-background text-foreground overflow-x-hidden">
-      <Sidebar mobileOpen={mobileOpen} onMobileOpenChange={setMobileOpen} />
+      <Sidebar
+        desktopOpen={desktopSidebarOpen}
+        mobileOpen={mobileOpen}
+        onMobileOpenChange={setMobileOpen}
+      />
       <div className="flex-1 flex flex-col min-w-0">
-        <TopBar onOpenMobileMenu={() => setMobileOpen(true)} />
-        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <TopBar
+          onToggleSidebar={handleToggleSidebar}
+          sidebarOpen={desktopSidebarOpen || mobileOpen}
+        />
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
           {children}
         </main>
       </div>

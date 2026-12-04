@@ -132,6 +132,32 @@ export const authApi = {
       "/api/auth/register",
       { method: "POST", body: JSON.stringify(payload) }
     ),
+  requestOtp: (payload: { phone_number: string; purpose: "login" | "register" }) =>
+    apiRequest<{
+      challenge_token: string;
+      masked_phone: string;
+      expires_in: number;
+      purpose: "login" | "register";
+      demo_otp?: string | null;
+    }>("/api/auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  verifyOtpLogin: (payload: { phone_number: string; challenge_token: string; otp_code: string }) =>
+    apiRequest<{ user: AuthUser; workspaces: WorkspaceSummary[]; activeWorkspaceId: string | null }>(
+      "/api/auth/otp/verify-login",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  verifyOtpRegister: (payload: {
+    full_name: string;
+    phone_number: string;
+    challenge_token: string;
+    otp_code: string;
+  }) =>
+    apiRequest<{ user: AuthUser; workspaces: WorkspaceSummary[]; activeWorkspaceId: string | null }>(
+      "/api/auth/otp/verify-register",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   logout: () => apiRequest<{ success: boolean }>("/api/auth/logout", { method: "POST" }),
   setActiveWorkspace: (workspace_id: string) =>
     apiRequest<{ workspace: WorkspaceSummary; activeWorkspaceId: string }>(

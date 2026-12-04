@@ -423,7 +423,7 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3 rounded-lg border flex items-center justify-between">
             <span>HttpOnly Session & Logout Revocation</span>
-            <Badge variant="income">Active</Badge>
+            <CheckCircle2 className="h-4 w-4 text-primary shrink-0" aria-label="Active" />
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
             <span>Password Recovery & Email Verification</span>

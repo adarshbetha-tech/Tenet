@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { useAuth } from "@/components/providers/auth-provider";
 import { WORKSPACE_META, WORKSPACE_NAV_ITEMS } from "@/lib/navigation";
 import {
@@ -61,12 +62,10 @@ function SidebarInner({
               onClick={onNavigate}
               className="flex items-center space-x-2.5 min-w-0"
             >
-              <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-black text-sm shadow-fintech-glow shrink-0">
-                ₹
-              </div>
+              <BrandLogo size="sm" />
               <div className="truncate">
-                <span className="font-bold text-base tracking-tight text-foreground block leading-tight">
-                  UPI-Smart
+                <span className="font-brand font-bold text-lg tracking-tight text-foreground block leading-tight">
+                  FinSight
                 </span>
                 <span className="block text-[10px] text-muted-foreground font-mono truncate">
                   {wsMeta.shortLabel.toUpperCase()} WORKSPACE
@@ -77,9 +76,9 @@ function SidebarInner({
             <Link
               href={wsMeta.defaultRoute}
               onClick={onNavigate}
-              className="mx-auto h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-black text-sm shadow-fintech-glow"
+              className="mx-auto flex items-center justify-center"
             >
-              ₹
+              <BrandLogo size="sm" />
             </Link>
           )}
 
@@ -175,9 +174,11 @@ function SidebarInner({
 }
 
 export function Sidebar({
+  desktopOpen = false,
   mobileOpen = false,
   onMobileOpenChange,
 }: {
+  desktopOpen?: boolean;
   mobileOpen?: boolean;
   onMobileOpenChange?: (open: boolean) => void;
 }) {
@@ -185,17 +186,19 @@ export function Sidebar({
 
   return (
     <>
-      <aside
-        className={cn(
-          "hidden lg:flex h-screen sticky top-0 border-r border-border bg-card/50 backdrop-blur-md flex-col justify-between transition-all duration-300 z-40 shrink-0",
-          collapsed ? "w-16" : "w-64"
-        )}
-      >
-        <SidebarInner
-          collapsed={collapsed}
-          onToggleCollapse={() => setCollapsed((prev) => !prev)}
-        />
-      </aside>
+      {desktopOpen && (
+        <aside
+          className={cn(
+            "hidden lg:flex h-screen sticky top-0 border-r border-border bg-card/60 backdrop-blur-md flex-col justify-between transition-all duration-300 z-40 shrink-0",
+            collapsed ? "w-16" : "w-64"
+          )}
+        >
+          <SidebarInner
+            collapsed={collapsed}
+            onToggleCollapse={() => setCollapsed((prev) => !prev)}
+          />
+        </aside>
+      )}
 
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <SheetContent side="left" className="p-0 w-72">

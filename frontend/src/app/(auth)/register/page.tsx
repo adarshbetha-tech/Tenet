@@ -2,81 +2,67 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
-  Check,
-  Eye,
-  EyeOff,
   Loader2,
-  Lock,
-  Mail,
+  MessageSquareCode,
+  ShieldCheck,
+  Smartphone,
   User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { BrandLogo } from "@/components/ui/brand-logo";
+import { OtpInputBoxes } from "@/components/auth/otp-input";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ApiError, authApi } from "@/lib/api";
 
-function evaluatePassword(pw: string) {
-  const checks = [
-    { label: "At least 8 characters", ok: pw.length >= 8 },
-    { label: "Uppercase letter", ok: /[A-Z]/.test(pw) },
-    { label: "Lowercase letter", ok: /[a-z]/.test(pw) },
-    { label: "Number", ok: /[0-9]/.test(pw) },
-    { label: "Special character", ok: /[^A-Za-z0-9]/.test(pw) },
-  ];
-  const score = checks.filter((c) => c.ok).length;
-  const pct = Math.round((score / checks.length) * 100);
-  const label =
-    score <= 1 ? "Weak" : score === 2 ? "Fair" : score <= 4 ? "Good" : "Strong";
-  return { checks, score, pct, label };
-}
-
-export default function RegisterPage() {
+function RegisterFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { refreshSession, status } = useAuth();
 
+  const initialPhone = (searchParams.get("phone") || "").replace(/\D/g, "").slice(0, 10);
+
   const [fullName, setFullName] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [password, setPassword] = React.useState("");
-  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [phoneDigits, setPhoneDigits] = React.useState(initialPhone);
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
-  const [showPassword, setShowPassword] = React.useState(false);
-  const [showConfirm, setShowConfirm] = React.useState(false);
+
+  const [step, setStep] = React.useState<"details" | "otp">("details");
+  const [challengeToken, setChallengeToken] = React.useState("");
+  const [maskedPhone, setMaskedPhone] = React.useState("");
+  const [demoOtp, setDemoOtp] = React.useState<string | null>(null);
+  const [otpCode, setOtpCode] = React.useState("");
+  const [resendSeconds, setResendSeconds] = React.useState(0);
+
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (status === "authenticated") {
-      router.replace("/select-workspace");
+      router.replace("/dashboard");
     }
   }, [status, router]);
 
-  const strength = React.useMemo(() => evaluatePassword(password), [password]);
+  React.useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(() => setResendSeconds((s) => s - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const sendOtp = async () => {
     setError(null);
-
     if (fullName.trim().length < 2) {
       setError("Please enter your full name (at least 2 characters).");
       return;
     }
-    if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters long.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+    const cleaned = phoneDigits.replace(/\D/g, "");
+    if (!/^[6-9]\d{9}$/.test(cleaned)) {
+      setError("Enter a valid 10-digit Indian mobile number.");
       return;
     }
     if (!acceptedTerms) {
@@ -86,20 +72,50 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      await authApi.register({
+      const res = await authApi.requestOtp({
+        phone_number: cleaned,
+        purpose: "register",
+      });
+      setChallengeToken(res.challenge_token);
+      setMaskedPhone(res.masked_phone);
+      setDemoOtp(res.demo_otp ?? null);
+      setOtpCode("");
+      setResendSeconds(30);
+      setStep("otp");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Could not send OTP. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendOtp();
+  };
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (otpCode.length !== 6) {
+      setError("Please enter the 6-digit OTP.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await authApi.verifyOtpRegister({
         full_name: fullName.trim(),
-        email: email.trim(),
-        password,
+        phone_number: phoneDigits.replace(/\D/g, ""),
+        challenge_token: challengeToken,
+        otp_code: otpCode,
       });
       await refreshSession();
-      router.push("/select-workspace");
+      router.push("/dashboard");
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.detail);
-      } else {
-        setError("Unable to complete registration. Please try again.");
-      }
+      setError(err instanceof ApiError ? err.detail : "Unable to verify OTP. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -118,186 +134,211 @@ export default function RegisterPage() {
         <ThemeToggle />
       </div>
 
-      <Card className="max-w-md w-full mx-auto p-6 sm:p-8 space-y-5 my-6 shadow-fintech-card">
+      <Card className="max-w-md w-full mx-auto p-6 sm:p-8 space-y-5 my-6 shadow-2xl rounded-2xl border-border/90 bg-card/95">
         <div className="space-y-1.5 text-center">
-          <div className="mx-auto h-10 w-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-black text-lg shadow-fintech-glow">
-            ₹
+          <div className="mx-auto flex justify-center">
+            <BrandLogo size="lg" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">Create Your Account</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {step === "details" ? (
+              <>
+                Join <span className="font-brand">FinSight</span>
+              </>
+            ) : (
+              "Verify Mobile Number"
+            )}
+          </h1>
           <p className="text-xs text-muted-foreground">
-            Starts with an isolated Personal Finance workspace; authorize additional workspaces securely inside the app.
+            {step === "details"
+              ? "Sign up quickly using your mobile number and a 6-digit OTP."
+              : `Enter the 6-digit verification code sent to ${maskedPhone || `+91 ${phoneDigits}`}`}
           </p>
         </div>
 
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive flex items-start gap-2"
+            className="rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive flex items-start gap-2"
           >
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-          <div className="space-y-1.5">
-            <label htmlFor="reg-name" className="text-xs font-semibold text-foreground">
-              Full Name
-            </label>
-            <div className="relative">
-              <User className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="reg-name"
-                name="full_name"
-                type="text"
-                autoComplete="name"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Aarav Sharma"
-                className="pl-9"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="reg-email" className="text-xs font-semibold text-foreground">
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="reg-email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="aarav@example.in"
-                className="pl-9"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="reg-password" className="text-xs font-semibold text-foreground">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="reg-password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="pl-9 pr-10"
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+        {step === "details" ? (
+          <form onSubmit={handleRequestSubmit} className="space-y-4" noValidate>
+            <div className="space-y-1.5">
+              <label htmlFor="reg-name" className="text-xs font-semibold text-foreground">
+                Full Name
+              </label>
+              <div className="relative">
+                <User className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="reg-name"
+                  name="full_name"
+                  type="text"
+                  autoComplete="name"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Enter your full name"
+                  className="pl-9 h-11 rounded-xl"
+                />
+              </div>
             </div>
 
-            {password.length > 0 && (
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-muted-foreground">Password strength</span>
-                  <span className="font-semibold text-foreground">{strength.label}</span>
+            <div className="space-y-1.5">
+              <label htmlFor="reg-phone" className="text-xs font-semibold text-foreground">
+                Mobile Number
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="h-11 px-3 rounded-xl border border-border bg-secondary/60 flex items-center gap-1.5 text-xs font-mono font-semibold text-foreground shrink-0">
+                  <Smartphone className="h-3.5 w-3.5 text-primary" />
+                  <span>+91</span>
                 </div>
-                <Progress value={strength.pct} />
-                <div className="grid grid-cols-2 gap-1 text-[11px] text-muted-foreground">
-                  {strength.checks.map((c) => (
-                    <span
-                      key={c.label}
-                      className={`inline-flex items-center gap-1 ${c.ok ? "text-emerald-500" : ""}`}
-                    >
-                      <Check className="h-3 w-3 shrink-0" />
-                      {c.label}
-                    </span>
-                  ))}
-                </div>
+                <Input
+                  id="reg-phone"
+                  name="phone_number"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={10}
+                  required
+                  value={phoneDigits}
+                  onChange={(e) => setPhoneDigits(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="Enter your mobile number"
+                  className="h-11 rounded-xl font-mono text-sm tracking-wide placeholder:font-sans placeholder:tracking-normal"
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                A 6-digit OTP will be generated to verify your mobile number (shown on-screen in demo mode).
+              </p>
+            </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-muted-foreground cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 rounded border-input"
+              />
+              <span>
+                I agree to the{" "}
+                <Link href="/terms" className="text-primary hover:underline">
+                  Terms of Use
+                </Link>{" "}
+                and{" "}
+                <Link href="/privacy" className="text-primary hover:underline">
+                  Privacy Policy
+                </Link>
+                .
+              </span>
+            </label>
+
+            <Button type="submit" className="w-full h-11 rounded-xl font-semibold" disabled={loading}>
+              {loading ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Sending OTP...
+                </span>
+              ) : (
+                "Send OTP"
+              )}
+            </Button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifySubmit} className="space-y-5" noValidate>
+            {demoOtp && (
+              <div className="rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-2 text-foreground">
+                  <MessageSquareCode className="h-4 w-4 text-primary shrink-0" />
+                  <span>
+                    SMS OTP: <strong className="font-mono tracking-widest text-primary">{demoOtp}</strong>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOtpCode(demoOtp)}
+                  className="text-[11px] font-semibold text-primary hover:underline shrink-0"
+                >
+                  Auto-fill
+                </button>
               </div>
             )}
-          </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="reg-confirm" className="text-xs font-semibold text-foreground">
-              Confirm Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="reg-confirm"
-                name="confirm_password"
-                type={showConfirm ? "text" : "password"}
-                autoComplete="new-password"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your password"
-                className="pl-9 pr-10"
-              />
+            <OtpInputBoxes value={otpCode} onChange={setOtpCode} disabled={loading} />
+
+            <div className="flex items-center justify-between text-xs">
               <button
                 type="button"
-                aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
-                onClick={() => setShowConfirm((prev) => !prev)}
-                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setStep("details");
+                  setOtpCode("");
+                  setError(null);
+                }}
+                className="text-muted-foreground hover:text-foreground underline"
               >
-                {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                Edit details
               </button>
+
+              {resendSeconds > 0 ? (
+                <span className="text-muted-foreground font-mono">
+                  Resend in {resendSeconds}s
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void sendOtp()}
+                  disabled={loading}
+                  className="text-primary font-semibold hover:underline"
+                >
+                  Resend OTP
+                </button>
+              )}
             </div>
-          </div>
 
-          <label className="flex items-start gap-2.5 text-xs text-muted-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={acceptedTerms}
-              onChange={(e) => setAcceptedTerms(e.target.checked)}
-              className="mt-0.5 rounded border-input"
-            />
-            <span>
-              I understand this prototype uses synthetic demo financial data and agree to the{" "}
-              <Link href="/terms" className="text-primary hover:underline">
-                Terms of Use
-              </Link>{" "}
-              and{" "}
-              <Link href="/privacy" className="text-primary hover:underline">
-                Privacy Policy
-              </Link>
-              .
-            </span>
-          </label>
+            <Button type="submit" className="w-full h-11 rounded-xl font-semibold" disabled={loading}>
+              {loading ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Creating Account...
+                </span>
+              ) : (
+                "Verify & Create Account"
+              )}
+            </Button>
+          </form>
+        )}
 
-          <Button type="submit" className="w-full font-semibold" disabled={loading}>
-            {loading ? (
-              <span className="inline-flex items-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Creating Account...
-              </span>
-            ) : (
-              "Create Account"
-            )}
-          </Button>
-        </form>
-
-        <div className="pt-3 border-t border-border text-center text-xs text-muted-foreground">
-          Already have an account?{" "}
-          <Link href="/login" className="text-primary font-semibold hover:underline">
-            Sign in
-          </Link>
+        <div className="pt-3 border-t border-border/80 flex items-center justify-between text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+            OTP Secured
+          </span>
+          <span>
+            Already registered?{" "}
+            <Link href="/login" className="text-primary font-semibold hover:underline">
+              Sign in
+            </Link>
+          </span>
         </div>
       </Card>
 
       <div />
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="min-h-screen bg-background flex items-center justify-center text-sm text-muted-foreground">
+          Loading sign-up...
+        </div>
+      }
+    >
+      <RegisterFormContent />
+    </React.Suspense>
   );
 }

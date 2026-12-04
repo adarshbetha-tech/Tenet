@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Coins, ShieldAlert, Link2 } from "lucide-react";
+import { CheckCircle2, Coins, ShieldAlert, Link2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -89,7 +89,7 @@ export default function MinorAllowancePage() {
           {permissions.map((perm) => (
             <Card key={String(perm.link_id)} className="p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <Badge variant="income">Active Link</Badge>
+                <CheckCircle2 className="h-4 w-4 text-primary" aria-label="Active Link" />
                 <span className="text-[11px] font-mono text-muted-foreground uppercase">
                   {String(perm.allowance_frequency || "monthly")}
                 </span>

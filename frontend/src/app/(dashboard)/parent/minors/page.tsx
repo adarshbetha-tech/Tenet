@@ -1,10 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Users } from "lucide-react";
+import { CheckCircle2, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -110,7 +109,7 @@ export default function ParentMinorsPage() {
             <Card key={String(m.link_id)} className="p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm">{String(m.minor_workspace_name)}</h3>
-                <Badge variant="income">Active</Badge>
+                <CheckCircle2 className="h-4 w-4 text-primary" aria-label="Active" />
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="rounded-lg border p-2.5">
