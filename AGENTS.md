@@ -1,0 +1,12 @@
+# Agent Instructions (`AGENTS.md`)
+
+Read `docs/PROJECT_STATUS.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, and `docs/TASKS.md` before editing any code.
+
+## Non-Negotiable Engineering Rules
+1. **Audit Before Editing:** Inspect existing code, routes, ORM models, and tests first. Preserve working features and the stabilized technology stack (Next.js 14, React 18, TypeScript, Tailwind CSS 3.4, shadcn/ui Base UI Nova, FastAPI, SQLAlchemy Async, Python 3) unless a migration is explicitly approved.
+2. **Work in Verified Vertical Slices:** Implement one small slice at a time across DB, backend API, tests, and UI. Run `tsc --noEmit`, `npm run lint`, `npm run build`, `compileall`, and `pytest` using repository scripts before claiming completion. Never invent test results or mark unimplemented features complete.
+3. **Update Docs After Every Slice:** Update `docs/PROJECT_STATUS.md`, `docs/TASKS.md`, `docs/DECISIONS.md` (if architectural choices change), and `docs/CHANGELOG.md` after each verified slice.
+4. **Exact Money & Ledger Safety:** Treat all financial amounts as integer minor units (`amount_minor` in paise) or exact decimals; never use binary floating-point sums for authoritative balances. Enforce idempotency keys, atomic DB transactions, and immutable posted ledger entries (corrections via compensating reversals).
+5. **Four-Workspace Isolation & RBAC:** Strictly isolate `personal`, `minor`, `parent`, and `business` workspaces. Enforce workspace membership, role permissions, and explicit `parent_minor_links` authorization server-side on every REST and WebSocket call. Never trust client-sent role or workspace headers alone.
+6. **Deterministic Financial Math vs. AI:** Compute balances, totals, tax, P&L, budget usage, Z-score/IQR thresholds, and cash-flow projections deterministically in Python/SQL. Never allow an LLM (e.g., Gemini API) to calculate or invent account balances, transaction amounts, or statistics. Support low-confidence review flags (`needs_review`) and manual user corrections; never assume a merchant name identifies individual purchased items.
+7. **Privacy, Security & Demo Boundaries:** Never expose secrets, `.env` files, or API keys. Never overwrite unrelated user changes. Use **synthetic demo data only** and simulated payment approval workflows—never connect live bank feeds or real payment rails, and always ask before destructive database migrations or external integrations.
