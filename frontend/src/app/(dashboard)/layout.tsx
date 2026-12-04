@@ -1,18 +1,60 @@
+"use client";
+
 import * as React from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBar } from "@/components/layout/topbar";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/components/providers/auth-provider";
 
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { status } = useAuth();
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (status === "unauthenticated") {
+      const target = pathname ? `?next=${encodeURIComponent(pathname)}&reason=auth_required` : "";
+      router.replace(`/login${target}`);
+    }
+  }, [status, router, pathname]);
+
+  if (status === "loading") {
+    return (
+      <div className="min-h-screen flex bg-background text-foreground">
+        <div className="hidden lg:block w-64 border-r border-border p-4 space-y-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-5/6" />
+          <Skeleton className="h-8 w-4/5" />
+        </div>
+        <div className="flex-1 p-6 space-y-6">
+          <Skeleton className="h-12 w-full" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Skeleton className="h-32 rounded-xl" />
+            <Skeleton className="h-32 rounded-xl" />
+            <Skeleton className="h-32 rounded-xl" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return null;
+  }
+
   return (
-    <div className="min-h-screen flex bg-background text-foreground">
-      <Sidebar />
+    <div className="min-h-screen flex bg-background text-foreground overflow-x-hidden">
+      <Sidebar mobileOpen={mobileOpen} onMobileOpenChange={setMobileOpen} />
       <div className="flex-1 flex flex-col min-w-0">
-        <TopBar />
-        <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-8">
+        <TopBar onOpenMobileMenu={() => setMobileOpen(true)} />
+        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
           {children}
         </main>
       </div>

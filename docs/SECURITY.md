@@ -20,9 +20,13 @@
 
 ---
 
-## 2. Security Controls Status (`T1.2` Hardened vs. Remaining `P1` Items)
+## 2. Security Controls Status (`T1.2` + `T1.3` Hardened vs. Remaining `P1` Items)
 
-1. **Client Role Trust Removed (`auth.py`, `settings.py` — Fixed & Tested in `T1.2`):**
+1. **Same-Origin `HttpOnly` Cookie BFF + CSRF Protection (`frontend/src/app/api/`, `lib/server-auth.ts`, `middleware.ts` — Verified in `T1.3`):**
+   - JWT access and refresh tokens are stored exclusively in `HttpOnly`, `SameSite=Lax` cookies (`upismart_access`, `upismart_refresh`) rather than browser `localStorage`.
+   - All mutating frontend proxy & auth requests verify `X-CSRF-Token` against `upismart_csrf` plus same-origin `Origin`/`Referer` checks.
+   - Next.js `middleware.ts` blocks unauthenticated direct access to protected application routes and redirects cleanly to `/login?next=...`.
+2. **Client Role Trust Removed (`auth.py`, `settings.py` — Fixed & Tested in `T1.2`):**
    - `POST /auth/register` rejects non-`"personal"` role requests with `403 Forbidden`; `PATCH /settings/profile` rejects `role` modification with `403 Forbidden`.
 2. **Auth, Workspace Membership & Parent–Minor Guards Enforced (`deps.py`, `workspaces.py` — Fixed & Tested in `T1.2`):**
    - All domain routers (including `categories.py`, `demo.py`, `notifications.py`, `family.py`, `business.py`) require JWT auth (`get_current_user` checking `revoked_tokens` `jti` on `/auth/logout`) and active `WorkspaceMembership` verification (`get_active_workspace_context` / `require_workspace_role`).

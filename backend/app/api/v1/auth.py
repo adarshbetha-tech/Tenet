@@ -48,6 +48,11 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
 async def _fetch_user_workspaces(db: AsyncSession, user_id: str) -> list[dict]:
     rows = (
         await db.execute(
@@ -237,6 +242,41 @@ async def logout(
             db.add(RevokedToken(jti=jti, user_id=user.id, expires_at=expires_at))
             await db.commit()
     return {"success": True, "message": "Session invalidated."}
+
+
+@router.post("/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not verify_password(req.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    if len(req.new_password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New password must be at least 8 characters long",
+        )
+    if req.new_password == req.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New password must differ from current password",
+        )
+
+    current_user.hashed_password = get_password_hash(req.new_password)
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            action="CHANGE_PASSWORD",
+            entity_type="user",
+            entity_id=current_user.id,
+        )
+    )
+    await db.commit()
+    return {"success": True, "message": "Password updated successfully."}
 
 
 @router.get("/me")

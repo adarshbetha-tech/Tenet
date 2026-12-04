@@ -143,7 +143,26 @@ async def test_role_escalation_and_unguarded_endpoints(db_client):
     )
     assert prof_escalate.status_code == 403
 
-    # 4. Logout invalidates token immediately
+    # 4. Change password requires valid current_password & works with new password
+    bad_pw = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "WrongPassword!", "new_password": "NewStrongPassword!99"},
+        headers=_auth_header(token),
+    )
+    assert bad_pw.status_code == 400
+    good_pw = await client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "StrongPassword!123", "new_password": "NewStrongPassword!99"},
+        headers=_auth_header(token),
+    )
+    assert good_pw.status_code == 200
+    new_login = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "alice@test.in", "password": "NewStrongPassword!99"},
+    )
+    assert new_login.status_code == 200
+
+    # 5. Logout invalidates token immediately
     logout_resp = await client.post("/api/v1/auth/logout", headers=_auth_header(token))
     assert logout_resp.status_code == 200
     assert (await client.get("/api/v1/auth/me", headers=_auth_header(token))).status_code == 401

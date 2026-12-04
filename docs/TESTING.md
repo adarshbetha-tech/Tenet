@@ -4,18 +4,13 @@
 
 ---
 
-## 1. Current Baseline Tests (`backend/tests/`, Observed `23 passed`)
+## 1. Current Verified Test & Browser E2E Suite (`T1.1`–`T1.3` Baseline)
 
-| Test File | Scope & Honesty Note |
+| Suite / Check | Scope & Observed Evidence |
 |---|---|
-| `test_parsers.py` (5 tests) | Tests CSV bank format detection (`SBI`, `HDFC`, generic) and UPI extraction |
-| `test_categorization.py` (3 tests) | Tests `classifier.py` rule/keyword/TF-IDF matching |
-| `test_anomaly.py` (3 tests) | Tests `anomaly_detector` IQR/Z-score & odd-hour helpers |
-| `test_forecast.py` (4 tests) | Tests `forecast_engine` shortage & What-If math |
-| `test_family_business.py` | **Caveat:** Tests inline mock dicts/math rather than FastAPI endpoints or DB persistence |
-| `test_security_audit.py` | **Caveat:** Unit checks on Argon2/JWT/blocklist helpers; **0 FastAPI integration or workspace RBAC tests exist yet** |
-
-Frontend currently has **0 automated Vitest/Playwright E2E tests**; verified via `tsc --noEmit`, `npm run lint`, `npm run build`, and SSR `200 OK` HTTP checks.
+| Backend `pytest -v` (`30 passed`, exit `0`) | Covers `test_parsers.py` (5 tests), `test_categorization.py` (3 tests), `test_anomaly.py` (3 tests), `test_forecast.py` (4 tests), `test_family_business.py` (4 unit tests), `test_security_audit.py` (4 tests), and `test_workspaces_rbac_db.py` (7 real async SQLite integration tests covering integer money math, production `SECRET_KEY` check, `/auth/change-password` & role escalation, 4-workspace isolation, `parent_minor_links` authorization, DB check constraints, and reversible Alembic `0001 <-> 0002` migrations preserving existing records). |
+| Frontend static & build checks (`exit 0`) | `tsc --noEmit` (0 errors), `npm run lint` (0 errors; 1 pre-existing `<img>` warning in `floating-dock-demo.tsx`), `npm run build` (`59/59` static + 7 dynamic BFF routes + middleware). |
+| Headless Chromium Playwright E2E (`0 page errors`, `0 console errors`) | Preserved at `tests/e2e/auth_workspaces_e2e.mjs` (docs in `tests/e2e/README.md`). Verified end-to-end against live Uvicorn (`:8000`) + Next.js (`:3000`): landing page, `/about`/`/privacy`/`/terms`/`/help`, custom `404`, unauthenticated route blocking, `/register`, duplicate email rejection, invalid & valid `/login`, `HttpOnly` cookie session (zero JWTs in `localStorage`), reload persistence, creating Personal/Minor/Parent/Business workspaces, UI + cross-user API `403` isolation, role-aware sidebar & zero-404 navigation across all 4 workspace sub-routes, Parent–Minor link acceptance (`₹3,000` threshold), simulated account creation, `Cmd+K` search, Notification Center `Sheet`, profile & password update persistence, Light/Dark theme persistence, 375px mobile drawer with zero horizontal overflow, logout `jti` revocation, and post-logout route blocking. |
 
 ---
 

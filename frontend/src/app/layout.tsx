@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { cn } from "@/lib/utils";
+import { ThemeProvider } from "@/components/providers/theme-provider";
+import { AuthProvider } from "@/components/providers/auth-provider";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "UPI-Smart | Intelligent Financial Management Platform",
+  title: "UPI-Smart | Intelligent Financial Management Ecosystem",
   description:
-    "Intelligent, AI-assisted financial management unifying personal, family, and small-business finances across Indian UPI and banking statements.",
+    "AI-powered financial management ecosystem unifying Personal, Minor, Parent, and Business workspaces with deterministic INR ledgers and explainable intelligence.",
 };
 
 export default function RootLayout({
@@ -19,9 +22,15 @@ export default function RootLayout({
     <html
       lang="en"
       className={cn("dark", "font-sans", GeistSans.variable, GeistMono.variable)}
+      suppressHydrationWarning
     >
-      <body className="font-sans antialiased">
-        {children}
+      <body className="font-sans antialiased bg-background text-foreground">
+        <ThemeProvider>
+          <AuthProvider>
+            {children}
+            <Toaster />
+          </AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

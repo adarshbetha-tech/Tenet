@@ -25,12 +25,16 @@ venv/
 backend/.venv/
 *.sqlite3
 *.db
+*.bak
+*.db.bak*
+.pytest_cache/
 
 # Node / Next.js
 frontend/node_modules/
 frontend/.next/
 frontend/out/
 frontend/build/
+*.tsbuildinfo
 .npm
 .eslintcache
 

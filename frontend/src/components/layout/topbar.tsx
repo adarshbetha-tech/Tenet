@@ -1,224 +1,436 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Search,
   Bell,
-  Calendar,
   Check,
-  Command,
-  LayoutDashboard,
-  Receipt,
-  UploadCloud,
-  Tags,
-  PieChart,
-  TrendingUp,
-  Users,
-  Building2,
-  ShieldCheck,
+  ChevronDown,
+  HelpCircle,
+  Layers,
+  LogOut,
+  Menu,
+  Search,
   Settings,
-  X,
-  Sparkles,
+  ShieldCheck,
+  User as UserIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+} from "@/components/ui/command";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { useAuth } from "@/components/providers/auth-provider";
+import { commonApi, type NotificationRecord } from "@/lib/api";
+import { WORKSPACE_META, WORKSPACE_NAV_ITEMS } from "@/lib/navigation";
 
-const COMMAND_LINKS = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, category: "Navigation" },
-  { label: "Transactions Ledger", href: "/transactions", icon: Receipt, category: "Navigation" },
-  { label: "Import Statement (SBI/HDFC/ICICI)", href: "/import", icon: UploadCloud, category: "Ingest" },
-  { label: "Account Aggregator Sandbox", href: "/import", icon: Sparkles, category: "Ingest" },
-  { label: "Categories & VPA Rules", href: "/categories", icon: Tags, category: "Settings" },
-  { label: "Budgets & Savings Goals", href: "/budgets", icon: PieChart, category: "Finance" },
-  { label: "Cash-Flow Forecast & What-If", href: "/insights", icon: TrendingUp, category: "Intelligence" },
-  { label: "Family & Teen Module", href: "/family", icon: Users, category: "Family" },
-  { label: "Kirana Small Business Module", href: "/business", icon: Building2, category: "Business" },
-  { label: "Security & Audit Log", href: "/security", icon: ShieldCheck, category: "Security" },
-  { label: "Settings & Demo Seed", href: "/settings", icon: Settings, category: "Settings" },
-];
+function getInitials(name?: string | null): string {
+  if (!name) return "U";
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("");
+}
 
-export function TopBar() {
+export function TopBar({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) {
   const router = useRouter();
-  const [activePersona, setActivePersona] = React.useState<"Personal" | "Parent" | "Teen" | "Business">("Personal");
-  const [showPersonaMenu, setShowPersonaMenu] = React.useState(false);
-  const [showPalette, setShowPalette] = React.useState(false);
-  const [paletteSearch, setPaletteSearch] = React.useState("");
+  const { user, workspaces, activeWorkspace, switchWorkspace, logout } = useAuth();
 
-  // Cmd+K listener
+  const [paletteOpen, setPaletteOpen] = React.useState(false);
+  const [wsMenuOpen, setWsMenuOpen] = React.useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = React.useState(false);
+  const [notifOpen, setNotifOpen] = React.useState(false);
+  const [notifications, setNotifications] = React.useState<NotificationRecord[]>([]);
+  const [notifLoading, setNotifLoading] = React.useState(false);
+
+  const wsType = activeWorkspace?.workspace_type || "personal";
+  const wsMeta = WORKSPACE_META[wsType];
+  const navItems = WORKSPACE_NAV_ITEMS[wsType];
+
+  const loadNotifications = React.useCallback(async () => {
+    if (!activeWorkspace) return;
+    setNotifLoading(true);
+    try {
+      const list = await commonApi.listNotifications(activeWorkspace.id);
+      setNotifications(Array.isArray(list) ? list : []);
+    } catch {
+      setNotifications([]);
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [activeWorkspace]);
+
   React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setShowPalette((prev) => !prev);
+        setPaletteOpen((prev) => !prev);
       }
       if (e.key === "Escape") {
-        setShowPalette(false);
+        setWsMenuOpen(false);
+        setProfileMenuOpen(false);
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const filteredCommands = COMMAND_LINKS.filter((item) =>
-    item.label.toLowerCase().includes(paletteSearch.toLowerCase()) ||
-    item.category.toLowerCase().includes(paletteSearch.toLowerCase())
-  );
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  const navigateTo = (href: string) => {
-    setShowPalette(false);
-    router.push(href);
+  const handleMarkRead = async (id: string) => {
+    try {
+      await commonApi.markNotificationRead(id, activeWorkspace?.id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+      );
+    } catch {
+      toast.error("Could not mark notification as read");
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await commonApi.markAllNotificationsRead(activeWorkspace?.id);
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    } catch {
+      toast.error("Could not clear unread notifications");
+    }
+  };
+
+  const handleSwitchWorkspace = async (wsId: string) => {
+    setWsMenuOpen(false);
+    try {
+      const ws = await switchWorkspace(wsId, true);
+      toast.success(`Switched to ${ws.name}`);
+    } catch {
+      toast.error("Unauthorized or failed to switch workspace");
+    }
   };
 
   return (
     <>
-      <header className="h-16 border-b border-border bg-background/80 backdrop-blur-md sticky top-0 z-30 px-6 flex items-center justify-between">
-        {/* Global Command Search Clickable Input */}
-        <div className="flex items-center space-x-3 w-72 sm:w-96">
-          <div
-            onClick={() => setShowPalette(true)}
-            className="relative w-full cursor-pointer group"
+      <header className="h-16 border-b border-border bg-background/85 backdrop-blur-md sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+        {/* Left: Mobile Drawer Button + Search */}
+        <div className="flex items-center gap-2 flex-1 min-w-0 max-w-md">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="lg:hidden h-8 w-8 shrink-0"
+            aria-label="Open navigation menu"
+            onClick={onOpenMobileMenu}
           >
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
-            <input
-              type="text"
-              readOnly
-              placeholder="Search or jump to... (Cmd + K)"
-              className="w-full bg-secondary/50 border border-input rounded-lg pl-9 pr-12 py-1.5 text-xs text-foreground placeholder:text-muted-foreground cursor-pointer focus:outline-none group-hover:border-primary transition-all"
-            />
-            <kbd className="absolute right-2.5 top-2 pointer-events-none hidden h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground sm:flex">
-              <span className="text-xs">⌘</span>K
+            <Menu className="h-4 w-4" />
+          </Button>
+
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="relative w-full min-w-0 text-left bg-secondary/50 border border-input rounded-lg pl-8 sm:pl-9 pr-3 sm:pr-12 py-1.5 text-xs text-muted-foreground hover:border-primary/60 transition-colors"
+          >
+            <Search className="absolute left-2.5 sm:left-3 top-2 h-4 w-4 text-muted-foreground" />
+            <span className="truncate block sm:hidden">Search...</span>
+            <span className="truncate hidden sm:block">Search {wsMeta.shortLabel} navigation...</span>
+            <kbd className="absolute right-2.5 top-1.5 hidden sm:inline-flex h-5 items-center rounded border bg-muted px-1.5 font-mono text-[10px]">
+              ⌘K
             </kbd>
-          </div>
+          </button>
         </div>
 
-        {/* Right Controls */}
-        <div className="flex items-center space-x-3">
-          {/* Quick Persona Switcher */}
+        {/* Right: Workspace Switcher, Notifications, Theme, Profile */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Authorized Workspace Switcher */}
           <div className="relative">
             <button
-              onClick={() => setShowPersonaMenu(!showPersonaMenu)}
-              className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-secondary text-xs font-medium transition-colors"
+              type="button"
+              aria-label="Switch workspace"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setWsMenuOpen((prev) => !prev);
+              }}
+              className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-secondary text-xs font-medium transition-colors"
             >
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-muted-foreground">Mode:</span>
-              <span className="font-semibold text-foreground">{activePersona}</span>
+              <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="hidden sm:inline text-muted-foreground">Workspace:</span>
+              <span className="font-semibold text-foreground max-w-[68px] sm:max-w-[120px] truncate">
+                {activeWorkspace?.name || wsMeta.label}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
             </button>
 
-            {showPersonaMenu && (
-              <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-popover p-1.5 shadow-fintech-card z-50 text-xs">
+            {wsMenuOpen && (
+              <div className="absolute right-0 mt-2 w-64 rounded-xl border border-border bg-popover p-1.5 shadow-fintech-elevated z-50 text-xs">
                 <p className="px-2 py-1 text-[10px] font-mono text-muted-foreground uppercase font-semibold">
-                  Switch Active Persona
+                  Authorized Workspaces
                 </p>
-                {(["Personal", "Parent", "Teen", "Business"] as const).map((mode) => (
+                {workspaces.map((ws) => (
                   <button
-                    key={mode}
-                    onClick={() => {
-                      setActivePersona(mode);
-                      setShowPersonaMenu(false);
-                      if (mode === "Parent" || mode === "Teen") {
-                        router.push("/family");
-                      } else if (mode === "Business") {
-                        router.push("/business");
-                      } else {
-                        router.push("/dashboard");
-                      }
-                    }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-secondary transition-colors text-left"
+                    key={ws.id}
+                    type="button"
+                    onClick={() => void handleSwitchWorkspace(ws.id)}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left transition-colors ${
+                      activeWorkspace?.id === ws.id
+                        ? "bg-primary/10 text-primary font-semibold"
+                        : "hover:bg-muted text-foreground"
+                    }`}
                   >
-                    <span className={activePersona === mode ? "font-semibold text-primary" : "text-foreground"}>
-                      {mode} Account
-                    </span>
-                    {activePersona === mode && <Check className="w-3.5 h-3.5 text-primary" />}
+                    <div className="truncate pr-2">
+                      <div className="truncate">{ws.name}</div>
+                      <div className="text-[10px] text-muted-foreground font-mono">
+                        {WORKSPACE_META[ws.workspace_type].label} &bull; {ws.role}
+                      </div>
+                    </div>
+                    {activeWorkspace?.id === ws.id && <Check className="h-3.5 w-3.5 shrink-0" />}
                   </button>
                 ))}
+                <div className="border-t border-border mt-1 pt-1">
+                  <Link
+                    href="/select-workspace"
+                    onClick={() => setWsMenuOpen(false)}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-primary hover:bg-muted font-medium"
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    Manage / Create Workspaces
+                  </Link>
+                </div>
               </div>
             )}
           </div>
 
-          {/* Date Filter Indicator */}
-          <div className="hidden md:flex items-center space-x-1 text-xs px-2.5 py-1.5 rounded-lg border border-border bg-card text-muted-foreground">
-            <Calendar className="w-3.5 h-3.5 mr-1" />
-            <span>Nov 2026</span>
-          </div>
+          {/* Notification Center Drawer (Backed by DB /notifications/) */}
+          <Sheet open={notifOpen} onOpenChange={setNotifOpen}>
+            <SheetTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="relative h-8 w-8 rounded-lg"
+                  aria-label="Open notifications"
+                  onClick={() => void loadNotifications()}
+                />
+              }
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </SheetTrigger>
+            <SheetContent side="right">
+              <SheetHeader>
+                <div className="flex items-center justify-between pr-6">
+                  <SheetTitle>Notification Center</SheetTitle>
+                  {unreadCount > 0 && (
+                    <Button variant="ghost" size="xs" onClick={() => void handleMarkAllRead()}>
+                      Mark all read
+                    </Button>
+                  )}
+                </div>
+                <SheetDescription>
+                  Persisted alerts for {activeWorkspace?.name || "active workspace"}
+                </SheetDescription>
+              </SheetHeader>
+              <div className="px-4 pb-6 space-y-3 overflow-y-auto flex-1">
+                {notifLoading ? (
+                  <p className="text-xs text-muted-foreground">Loading notifications...</p>
+                ) : notifications.length === 0 ? (
+                  <EmptyState
+                    icon={Bell}
+                    title="No notifications yet"
+                    description="Real-time alerts (budget thresholds, parent approvals, anomalies) will appear here when persisted."
+                  />
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`p-3 rounded-lg border text-xs space-y-1.5 ${
+                        n.is_read ? "bg-card/50 border-border opacity-75" : "bg-card border-primary/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">{n.title}</span>
+                        {!n.is_read && <Badge variant="upi">Unread</Badge>}
+                      </div>
+                      <p className="text-muted-foreground">{n.message}</p>
+                      {!n.is_read && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => void handleMarkRead(n.id)}
+                          className="h-6 px-2 text-[11px]"
+                        >
+                          Mark read
+                        </Button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </SheetContent>
+          </Sheet>
 
-          {/* Notifications */}
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => router.push("/security")}
-            className="h-8 w-8 relative"
-            title="View Notifications & Audit Log"
-          >
-            <Bell className="h-4 w-4 text-foreground" />
-            <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500" />
-          </Button>
-
-          {/* Theme Toggle */}
           <ThemeToggle />
+
+          {/* Profile Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Open profile menu"
+              onClick={() => {
+                setWsMenuOpen(false);
+                setProfileMenuOpen((prev) => !prev);
+              }}
+              className="flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-lg border border-border bg-card hover:bg-secondary transition-colors"
+            >
+              <div className="h-6 w-6 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-[11px]">
+                {getInitials(user?.full_name)}
+              </div>
+              <span className="hidden md:inline text-xs font-medium max-w-[100px] truncate">
+                {user?.full_name || "Profile"}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+            </button>
+
+            {profileMenuOpen && (
+              <div className="absolute right-0 mt-2 w-56 rounded-xl border border-border bg-popover p-1.5 shadow-fintech-elevated z-50 text-xs">
+                <div className="px-2.5 py-2 border-b border-border mb-1">
+                  <p className="font-semibold text-foreground truncate">{user?.full_name}</p>
+                  <p className="text-[11px] text-muted-foreground truncate">{user?.email}</p>
+                </div>
+                <Link
+                  href="/settings"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-muted text-foreground"
+                >
+                  <UserIcon className="h-3.5 w-3.5" />
+                  Profile & Preferences
+                </Link>
+                <Link
+                  href="/settings"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-muted text-foreground"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  Settings & Password
+                </Link>
+                <Link
+                  href="/security"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-muted text-foreground"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Security & Audit Logs
+                </Link>
+                <Link
+                  href="/help"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-muted text-foreground"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  Help & Support
+                </Link>
+                <div className="border-t border-border mt-1 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      void logout();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-rose-500 hover:bg-rose-500/10 font-medium text-left"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Logout
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Global Command Palette Modal (Cmd + K) */}
-      {showPalette && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-20 p-4">
-          <Card className="w-full max-w-lg p-0 overflow-hidden bg-background shadow-fintech-elevated border border-border animate-in fade-in-50 zoom-in-95">
-            {/* Search Input Bar */}
-            <div className="flex items-center border-b px-4 py-3 bg-card">
-              <Search className="w-4 h-4 text-muted-foreground mr-2 shrink-0" />
-              <input
-                autoFocus
-                type="text"
-                value={paletteSearch}
-                onChange={(e) => setPaletteSearch(e.target.value)}
-                placeholder="Type a page, command or merchant..."
-                className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-              />
-              <button
-                onClick={() => setShowPalette(false)}
-                className="text-muted-foreground hover:text-foreground text-xs p-1"
+      {/* Cmd+K Search Command Dialog */}
+      <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen}>
+        <Command>
+          <CommandInput placeholder={`Jump within ${wsMeta.label}...`} />
+          <CommandList>
+            <CommandEmpty>No matching page in {wsMeta.label}.</CommandEmpty>
+            <CommandGroup heading={`${wsMeta.label} Navigation`}>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <CommandItem
+                    key={item.href + item.label}
+                    onSelect={() => {
+                      setPaletteOpen(false);
+                      router.push(item.href);
+                    }}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span>{item.label}</span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+            <CommandSeparator />
+            <CommandGroup heading="Account & System">
+              <CommandItem
+                onSelect={() => {
+                  setPaletteOpen(false);
+                  router.push("/select-workspace");
+                }}
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Command List */}
-            <div className="max-h-72 overflow-y-auto p-2 space-y-1">
-              {filteredCommands.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">
-                  No commands or pages found.
-                </div>
-              ) : (
-                filteredCommands.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.href + item.label}
-                      onClick={() => navigateTo(item.href)}
-                      className="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-secondary/70 text-left transition-colors text-xs group"
-                    >
-                      <div className="flex items-center space-x-2.5">
-                        <Icon className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                        <span className="font-semibold text-foreground">{item.label}</span>
-                      </div>
-                      <span className="text-[10px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">
-                        {item.category}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="border-t px-4 py-2 bg-muted/40 flex justify-between text-[11px] text-muted-foreground">
-              <span>Use &uarr; &darr; to navigate</span>
-              <span>ESC to close</span>
-            </div>
-          </Card>
-        </div>
-      )}
+                <Layers className="h-4 w-4" />
+                <span>Switch Workspace</span>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  setPaletteOpen(false);
+                  router.push("/settings");
+                }}
+              >
+                <Settings className="h-4 w-4" />
+                <span>Profile & Settings</span>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  setPaletteOpen(false);
+                  router.push("/security");
+                }}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>Security & Audit</span>
+              </CommandItem>
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </CommandDialog>
     </>
   );
 }
