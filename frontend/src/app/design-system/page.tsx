@@ -22,7 +22,14 @@ import {
   ShieldCheck,
   Tag,
   ArrowRight,
+  Info,
+  Bell,
+  CalendarDays,
+  Trash2,
+  PanelRightOpen,
+  Calculator,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -31,6 +38,78 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { BudgetBar } from "@/components/ui/budget-bar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Toaster } from "@/components/ui/sonner";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import {
+  Progress,
+  ProgressLabel,
+  ProgressValue,
+} from "@/components/ui/progress";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@/components/ui/command";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { formatINR, formatDate } from "@/lib/utils";
 
 // Sample mock data for Design System Showcase
@@ -84,6 +163,12 @@ const sampleTransactions = [
 export default function DesignSystemPage() {
   const [activeTab, setActiveTab] = React.useState<"tokens" | "components" | "tables" | "charts">("tokens");
   const [selectedCategory, setSelectedCategory] = React.useState<string>("All");
+  const [selectedAccount, setSelectedAccount] = React.useState<string>("hdfc-salary");
+  const [selectedDate, setSelectedDate] = React.useState<Date | undefined>(new Date(2025, 4, 15));
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [alertOpen, setAlertOpen] = React.useState(false);
+  const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [noteText, setNoteText] = React.useState("Verified against HDFC CSV export");
 
   return (
     <div className="min-h-screen bg-background text-foreground transition-colors duration-200">
@@ -470,7 +555,414 @@ export default function DesignSystemPage() {
             </div>
           </section>
         )}
+
+        {/* SECTION 6: Nova UI Primitives Showcase (Base UI + shadcn) */}
+        {(activeTab === "tokens" || activeTab === "components") && (
+          <section className="space-y-6">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-lg font-semibold text-foreground">
+                  Nova UI Primitives (Base UI + shadcn)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Interactive demonstrations of the 12 installed shadcn/ui Nova primitives (synthetic INR demo data)
+                </p>
+              </div>
+              <Badge variant="outline" className="text-[11px] font-mono">
+                12 Primitives Verified
+              </Badge>
+            </div>
+
+            <TooltipProvider>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* 1. Tabs, Select, Progress, Skeleton & Tooltip */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">
+                      Tabs, Select, Progress, Tooltip & Skeleton
+                    </CardTitle>
+                    <CardDescription>
+                      Workspace selectors, multi-view tabs, savings progress, hover tooltips, and loading skeletons
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-1.5 min-w-[220px] flex-1">
+                        <label className="text-xs font-medium text-muted-foreground">
+                          Active Synthetic Ledger
+                        </label>
+                        <Select
+                          value={selectedAccount}
+                          onValueChange={(value) => {
+                            if (typeof value === "string") setSelectedAccount(value);
+                          }}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue placeholder="Choose synthetic account" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="hdfc-salary">
+                              HDFC Salary •••• 4419 ({formatINR(184250)})
+                            </SelectItem>
+                            <SelectItem value="icici-family">
+                              ICICI Family Joint •••• 8802 ({formatINR(92500)})
+                            </SelectItem>
+                            <SelectItem value="sbi-business">
+                              SBI Current Biz •••• 3104 ({formatINR(412000)})
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button variant="outline" size="sm" className="mt-5 gap-1.5">
+                              <Info className="h-3.5 w-3.5" />
+                              Ledger Info
+                            </Button>
+                          }
+                        />
+                        <TooltipContent>
+                          Synthetic demo amounts formatted with Indian Lakh/Crore grouping.
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+
+                    <Tabs defaultValue="goals" className="w-full">
+                      <TabsList className="w-full">
+                        <TabsTrigger value="goals" className="flex-1">
+                          Savings Progress
+                        </TabsTrigger>
+                        <TabsTrigger value="loading" className="flex-1">
+                          Skeleton States
+                        </TabsTrigger>
+                      </TabsList>
+
+                      <TabsContent value="goals" className="space-y-4 pt-3">
+                        <Progress value={74}>
+                          <ProgressLabel>Emergency Reserve Target</ProgressLabel>
+                          <ProgressValue />
+                        </Progress>
+                        <Progress value={42}>
+                          <ProgressLabel>Family Travel Vault</ProgressLabel>
+                          <ProgressValue />
+                        </Progress>
+                      </TabsContent>
+
+                      <TabsContent value="loading" className="space-y-3 pt-3">
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="h-9 w-9 rounded-full" />
+                          <div className="space-y-2 flex-1">
+                            <Skeleton className="h-3.5 w-2/3" />
+                            <Skeleton className="h-3 w-1/3" />
+                          </div>
+                          <Skeleton className="h-4 w-20" />
+                        </div>
+                        <Skeleton className="h-8 w-full rounded-lg" />
+                      </TabsContent>
+                    </Tabs>
+                  </CardContent>
+                </Card>
+
+                {/* 2. Dialog, AlertDialog, Sheet & Sonner Toasts */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">
+                      Dialog, AlertDialog, Sheet & Sonner
+                    </CardTitle>
+                    <CardDescription>
+                      Modal workflows, destructive confirmation prompts, slide-over drawers, and notifications
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-5">
+                    <div className="flex flex-wrap gap-2.5">
+                      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+                        <DialogTrigger
+                          render={
+                            <Button variant="default" size="sm">
+                              Add Audit Note (Dialog)
+                            </Button>
+                          }
+                        />
+                        <DialogContent>
+                          <DialogHeader>
+                            <DialogTitle>Reconciliation Audit Note</DialogTitle>
+                            <DialogDescription>
+                              Attach an internal note to synthetic transaction TXN-SYN-1042.
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="space-y-2 py-2">
+                            <label className="text-xs font-medium text-foreground">
+                              Audit Remark
+                            </label>
+                            <Input
+                              value={noteText}
+                              onChange={(e) => setNoteText(e.target.value)}
+                            />
+                          </div>
+                          <DialogFooter>
+                            <DialogClose render={<Button variant="outline">Cancel</Button>} />
+                            <Button
+                              onClick={() => {
+                                setDialogOpen(false);
+                                toast.success("Audit note saved", {
+                                  description: noteText,
+                                });
+                              }}
+                            >
+                              Save Note
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+
+                      <AlertDialog open={alertOpen} onOpenChange={setAlertOpen}>
+                        <AlertDialogTrigger
+                          render={
+                            <Button variant="destructive" size="sm" className="gap-1.5">
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Void Duplicate (AlertDialog)
+                            </Button>
+                          }
+                        />
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>
+                              Mark duplicate transaction as void?
+                            </AlertDialogTitle>
+                            <AlertDialogDescription>
+                              This archives synthetic duplicate entry TXN-DUP-09 (
+                              {formatINR(1450)}) from active cash-flow totals.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Keep Both</AlertDialogCancel>
+                            <AlertDialogAction
+                              variant="destructive"
+                              onClick={() => {
+                                setAlertOpen(false);
+                                toast.warning("Duplicate entry voided", {
+                                  description: "Cash-flow total adjusted by ₹1,450.00",
+                                });
+                              }}
+                            >
+                              Void Duplicate
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+
+                      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+                        <SheetTrigger
+                          render={
+                            <Button variant="outline" size="sm" className="gap-1.5">
+                              <PanelRightOpen className="h-3.5 w-3.5" />
+                              Inspector (Sheet)
+                            </Button>
+                          }
+                        />
+                        <SheetContent side="right">
+                          <SheetHeader>
+                            <SheetTitle>Account Reconciliation Drawer</SheetTitle>
+                            <SheetDescription>
+                              Selected ledger: {selectedAccount.toUpperCase()}
+                            </SheetDescription>
+                          </SheetHeader>
+                          <div className="px-4 space-y-3 text-xs">
+                            <div className="rounded-lg border p-3 space-y-1.5">
+                              <div className="text-muted-foreground">Cleared Balance</div>
+                              <div className="text-lg font-mono font-semibold text-emerald-500">
+                                {formatINR(184250)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border p-3 space-y-1.5">
+                              <div className="text-muted-foreground">Pending Settlements</div>
+                              <div className="text-sm font-mono font-medium">
+                                {formatINR(12400)}
+                              </div>
+                            </div>
+                          </div>
+                          <SheetFooter>
+                            <SheetClose render={<Button variant="outline">Close</Button>} />
+                          </SheetFooter>
+                        </SheetContent>
+                      </Sheet>
+                    </div>
+
+                    <div className="pt-2 border-t space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Sonner Notification Triggers
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="gap-1.5"
+                          onClick={() =>
+                            toast.success("UPI Settlement Synced", {
+                              description: `Credited ${formatINR(4500)} to Synthetic Ledger`,
+                            })
+                          }
+                        >
+                          <Bell className="h-3.5 w-3.5" />
+                          Success Toast
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            toast.info("Statement Cutoff", {
+                              description: selectedDate
+                                ? `Selected statement date: ${formatDate(selectedDate)}`
+                                : "Pick a statement date on the calendar",
+                            })
+                          }
+                        >
+                          Info Toast
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            toast.error("NEFT Retry Queued", {
+                              description: "Simulated bank gateway timeout (demo).",
+                            })
+                          }
+                        >
+                          Error Toast
+                        </Button>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 3. Command Palette & Calendar */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Command & Calendar</CardTitle>
+                    <CardDescription>
+                      Quick keyboard action palette (cmdk) and statement date selector (react-day-picker)
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                    <div className="rounded-xl border border-border overflow-hidden">
+                      <Command>
+                        <CommandInput placeholder="Filter fintech actions..." />
+                        <CommandList>
+                          <CommandEmpty>No matching action found.</CommandEmpty>
+                          <CommandGroup heading="Ledger Actions">
+                            <CommandItem
+                              onSelect={() =>
+                                toast.info("Triggered Reconciliation Scan (Demo)")
+                              }
+                            >
+                              <Calculator className="h-4 w-4" />
+                              <span>Reconcile Bank CSV</span>
+                              <CommandShortcut>⌘R</CommandShortcut>
+                            </CommandItem>
+                            <CommandItem
+                              onSelect={() => setDialogOpen(true)}
+                            >
+                              <Receipt className="h-4 w-4" />
+                              <span>Add Audit Note</span>
+                              <CommandShortcut>⌘N</CommandShortcut>
+                            </CommandItem>
+                          </CommandGroup>
+                          <CommandSeparator />
+                          <CommandGroup heading="Navigation">
+                            <CommandItem
+                              onSelect={() => setSheetOpen(true)}
+                            >
+                              <PanelRightOpen className="h-4 w-4" />
+                              <span>Open Inspector Sheet</span>
+                              <CommandShortcut>⌘I</CommandShortcut>
+                            </CommandItem>
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </div>
+
+                    <div className="flex flex-col items-center space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        <span>
+                          Cutoff:{" "}
+                          {selectedDate ? formatDate(selectedDate) : "None selected"}
+                        </span>
+                      </div>
+                      <Calendar
+                        mode="single"
+                        selected={selectedDate}
+                        onSelect={setSelectedDate}
+                        className="rounded-lg border border-border"
+                      />
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 4. Data Table */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Structured Data Table</CardTitle>
+                    <CardDescription>
+                      Accessible tabular ledger primitive with right-aligned INR figures
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableCaption>
+                        Synthetic demonstration balances (not connected to live bank feeds)
+                      </TableCaption>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Institution</TableHead>
+                          <TableHead>Scope</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead className="text-right">Balance</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <TableRow>
+                          <TableCell className="font-medium">HDFC Bank</TableCell>
+                          <TableCell>Personal</TableCell>
+                          <TableCell>
+                            <Badge variant="income">Synced</Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-mono tabular-nums">
+                            {formatINR(184250)}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell className="font-medium">ICICI Joint</TableCell>
+                          <TableCell>Family</TableCell>
+                          <TableCell>
+                            <Badge variant="warning">Pending</Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-mono tabular-nums">
+                            {formatINR(92500)}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell className="font-medium">SBI Business</TableCell>
+                          <TableCell>Small Business</TableCell>
+                          <TableCell>
+                            <Badge variant="income">Synced</Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-mono tabular-nums">
+                            {formatINR(412000)}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </div>
+            </TooltipProvider>
+          </section>
+        )}
       </main>
+      <Toaster />
     </div>
   );
 }

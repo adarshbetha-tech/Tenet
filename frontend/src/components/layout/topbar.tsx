@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 const COMMAND_LINKS = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, category: "Navigation" },
@@ -116,7 +117,7 @@ export function TopBar() {
                     onClick={() => {
                       setActivePersona(mode);
                       setShowPersonaMenu(false);
-                      if (mode === "Family" || mode === "Parent" || mode === "Teen") {
+                      if (mode === "Parent" || mode === "Teen") {
                         router.push("/family");
                       } else if (mode === "Business") {
                         router.push("/business");

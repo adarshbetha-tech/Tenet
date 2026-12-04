@@ -141,87 +141,96 @@ async def seed_full_demo_dataset(db: AsyncSession = Depends(get_db)):
             db.add(tx)
             inserted_count += 1
 
-    # 4. Inject 2-3 Deliberate Anomalies & Duplicates into Current Month
+    # 4. Inject 2-3 Deliberate Anomalies & Duplicates into Current Month (idempotently)
     # Anomaly 1: Massive 5.2x Food Outlier
     anomaly_date = now - timedelta(days=2)
     anom_ref = "432190999001"
     anom_dedupe = generate_dedupe_hash(user.id, account.id, anomaly_date, -6800.0, anom_ref, "Bikanervala Banquet")
-    anom_tx = Transaction(
-        user_id=user.id,
-        account_id=account.id,
-        category_id=categories["Food & Dining"].id,
-        amount=-6800.0,
-        txn_type="debit",
-        date=anomaly_date,
-        payee_merchant="Bikanervala Luxury Banquet",
-        upi_ref=anom_ref,
-        vpa="bikanervala@icici",
-        description="UPI/432190999001/PARTY-CATERING",
-        source="ml",
-        confidence=0.88,
-        status="flagged",
-        is_flagged=True,
-        flag_reason="Anomaly: 5.2x higher than your Food & Dining 30-day median spend",
-        dedupe_hash=anom_dedupe,
-        is_deleted=False,
-    )
-    db.add(anom_tx)
+    anom_exists = await db.execute(select(Transaction).where(Transaction.dedupe_hash == anom_dedupe))
+    if not anom_exists.scalars().first():
+        anom_tx = Transaction(
+            user_id=user.id,
+            account_id=account.id,
+            category_id=categories["Food & Dining"].id,
+            amount=-6800.0,
+            txn_type="debit",
+            date=anomaly_date,
+            payee_merchant="Bikanervala Luxury Banquet",
+            upi_ref=anom_ref,
+            vpa="bikanervala@icici",
+            description="UPI/432190999001/PARTY-CATERING",
+            source="ml",
+            confidence=0.88,
+            status="flagged",
+            is_flagged=True,
+            flag_reason="Anomaly: 5.2x higher than your Food & Dining 30-day median spend",
+            dedupe_hash=anom_dedupe,
+            is_deleted=False,
+        )
+        db.add(anom_tx)
+        inserted_count += 1
 
-    # Anomaly 2: Odd-Hour Authorization (3:45 AM)
-    odd_hour_date = datetime(now.year, now.month, now.day - 1, 3, 45)
+    # Anomaly 2: Odd-Hour Authorization (3:45 AM on previous day — safe across month boundaries)
+    odd_hour_date = (now - timedelta(days=1)).replace(hour=3, minute=45, second=0, microsecond=0)
     odd_ref = "432190999002"
     odd_dedupe = generate_dedupe_hash(user.id, account.id, odd_hour_date, -3499.0, odd_ref, "Apple Store Digital")
-    odd_tx = Transaction(
-        user_id=user.id,
-        account_id=account.id,
-        category_id=categories["Shopping & E-Commerce"].id,
-        amount=-3499.0,
-        txn_type="debit",
-        date=odd_hour_date,
-        payee_merchant="Apple Services Digital",
-        upi_ref=odd_ref,
-        vpa="apple@okhdfcbank",
-        description="UPI/432190999002/APP-PURCHASE",
-        source="rule",
-        confidence=0.95,
-        status="flagged",
-        is_flagged=True,
-        flag_reason="Odd-Hour Flag: Transaction authorized at 03:45 AM (unusual late-night activity)",
-        dedupe_hash=odd_dedupe,
-        is_deleted=False,
-    )
-    db.add(odd_tx)
+    odd_exists = await db.execute(select(Transaction).where(Transaction.dedupe_hash == odd_dedupe))
+    if not odd_exists.scalars().first():
+        odd_tx = Transaction(
+            user_id=user.id,
+            account_id=account.id,
+            category_id=categories["Shopping & E-Commerce"].id,
+            amount=-3499.0,
+            txn_type="debit",
+            date=odd_hour_date,
+            payee_merchant="Apple Services Digital",
+            upi_ref=odd_ref,
+            vpa="apple@okhdfcbank",
+            description="UPI/432190999002/APP-PURCHASE",
+            source="rule",
+            confidence=0.95,
+            status="flagged",
+            is_flagged=True,
+            flag_reason="Odd-Hour Flag: Transaction authorized at 03:45 AM (unusual late-night activity)",
+            dedupe_hash=odd_dedupe,
+            is_deleted=False,
+        )
+        db.add(odd_tx)
+        inserted_count += 1
 
     # Deliberate Duplicate (Same UPI RRN within 2 minutes)
     dupe_date = now - timedelta(hours=6)
     dupe_ref = "432190882001"
     dupe_dedupe = f"{user.id}:{account.id}:UPI:{dupe_ref}_duplicate_flagged"
-    dupe_tx = Transaction(
-        user_id=user.id,
-        account_id=account.id,
-        category_id=categories["Food & Dining"].id,
-        amount=-480.0,
-        txn_type="debit",
-        date=dupe_date,
-        payee_merchant="Swiggy UPI",
-        upi_ref=dupe_ref,
-        vpa="swiggy@icici",
-        description="UPI/432190882001/DUPLICATE-RETRY",
-        source="rule",
-        confidence=0.98,
-        status="flagged",
-        is_flagged=True,
-        flag_reason="Duplicate Flag: Identical UPI RRN 432190882001 recorded within 2 minutes",
-        dedupe_hash=dupe_dedupe,
-        is_deleted=False,
-    )
-    db.add(dupe_tx)
+    dupe_exists = await db.execute(select(Transaction).where(Transaction.dedupe_hash == dupe_dedupe))
+    if not dupe_exists.scalars().first():
+        dupe_tx = Transaction(
+            user_id=user.id,
+            account_id=account.id,
+            category_id=categories["Food & Dining"].id,
+            amount=-480.0,
+            txn_type="debit",
+            date=dupe_date,
+            payee_merchant="Swiggy UPI",
+            upi_ref=dupe_ref,
+            vpa="swiggy@icici",
+            description="UPI/432190882001/DUPLICATE-RETRY",
+            source="rule",
+            confidence=0.98,
+            status="flagged",
+            is_flagged=True,
+            flag_reason="Duplicate Flag: Identical UPI RRN 432190882001 recorded within 2 minutes",
+            dedupe_hash=dupe_dedupe,
+            is_deleted=False,
+        )
+        db.add(dupe_tx)
+        inserted_count += 1
 
     await db.commit()
 
     return {
         "success": True,
-        "message": f"Successfully seeded 6 months of demo data! Inserted {inserted_count + 3} transactions.",
+        "message": f"Successfully seeded 6 months of demo data! Inserted {inserted_count} transactions.",
         "personas": ["Personal User (Aarav Sharma)", "Family with Teen (Ananya)", "Kirana Business (Sharma Store)"],
         "demonstrable_features": [
             "Where am I spending the most money? (Rent & Food Donut)",

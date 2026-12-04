@@ -54,7 +54,10 @@ services:
     ports:
       - "8000:8000"
 
+  # Isolated via profile: statement ingestion runs synchronously in FastAPI and
+  # app.workers.celery_app does not exist in Round 0. Re-enable once async tasks are implemented.
   celery_worker:
+    profiles: ["async-worker"]
     build:
       context: ./backend
       dockerfile: Dockerfile

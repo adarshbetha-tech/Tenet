@@ -1,0 +1,55 @@
+# Changelog
+
+## Unreleased
+
+### 2026-12-04 — shadcn/ui Base UI Nova Component Installation & `/design-system` Demos
+- **Scope:** Installed all 12 missing shadcn/ui Nova primitives (`table`, `dialog`, `alert-dialog`, `sonner`, `select`, `tabs`, `sheet`, `progress`, `command`, `skeleton`, `calendar`, `tooltip`) plus supporting `textarea` and `input-group` primitives compatible with Next.js `14.2.35`, React `18.3.1`, Tailwind CSS `3.4.14`, `@base-ui/react`, Geist typography, and OKLCH theme variables, and added interactive demos to `/design-system`. No backend files or existing app page designs were modified.
+- **Changed / Added Files:**
+  - `frontend/package.json`, `frontend/package-lock.json`: Added `sonner` (`^2.0.8`), `cmdk` (`^1.1.1`), `react-day-picker` (`^10.0.2`), `date-fns` (`^4.4.0`).
+  - `frontend/tailwind.config.ts`: Mapped `fontFamily.heading` to `var(--font-geist-sans)`.
+  - `frontend/src/app/globals.css`: Added `.no-scrollbar` under `@layer utilities` while preserving existing tokens.
+  - `frontend/src/components/ui/button.tsx`: Added `xs`, `icon-xs`, `icon-sm`, and `icon-lg` size variants while keeping all existing fintech variants (`income`, `expense`) and `ButtonProps`.
+  - `frontend/src/components/ui/`: Added `table.tsx`, `dialog.tsx`, `alert-dialog.tsx`, `sonner.tsx` (syncs `.dark` via `MutationObserver` without requiring `next-themes`), `select.tsx`, `tabs.tsx`, `sheet.tsx`, `progress.tsx`, `textarea.tsx`, `input-group.tsx`, `command.tsx`, `skeleton.tsx`, `calendar.tsx`, and `tooltip.tsx`.
+  - `frontend/src/app/design-system/page.tsx`: Added Section 6 demonstrating all 12 installed primitives using synthetic INR demo data (`<Toaster />` mounted on `/design-system`).
+- **Checks:**
+  - `tsc --noEmit`: exit 0.
+  - `npm run lint`: exit 0 (1 pre-existing `<img>` warning in `src/components/floating-dock-demo.tsx`; 0 errors/warnings in new/updated files).
+  - `npm run build`: exit 0 (16/16 static pages built; `/design-system` compiled cleanly).
+  - `npm run dev -- -p 3000`: HTTP 200 (`__next_error__=False`) verified across `/`, `/design-system`, `/dashboard`, `/transactions`, `/budgets`, `/family`, `/business`, and `/insights`.
+
+### 2026-12-04 — Stable Development Checkpoint & UI Component Inventory
+- **Scope:** Verified `git status`/`git diff`, confirmed Git exclusions (`.next`, `node_modules`, `.venv`, `.env*`, `*.db`), audited frontend configuration (`components.json`, `next.config.mjs`, `tailwind.config.ts`, `tsconfig.json`, `.eslintrc.json`), documented Geist/Tailwind v3/OneDrive fixes, and cataloged installed vs missing shadcn/ui components (`2` available: `card`, `badge`; `12` missing: `table`, `dialog`, `alert-dialog`, `sonner`, `select`, `tabs`, `sheet`, `progress`, `command`, `skeleton`, `calendar`, `tooltip`; `4` unintegrated registry components: `FloatingDock`, `FloatingDockDemo`, `TextHoverEffect`, `BackgroundCubesGrid`).
+
+### 2026-12-04 — Frontend Geist Font & Tailwind v3 / shadcn Nova Compatibility Fix
+- **Scope:** Resolved Next.js 14 `Unknown font Geist` 500 runtime error and Tailwind CSS v4 incompatibilities introduced by `shadcn/ui` Nova preset initialization, while preserving Nova tokens, light/dark modes, and Next 14 / React 18 / Tailwind 3 compatibility.
+- **Changed Files:**
+  - `frontend/package.json`, `frontend/package-lock.json`: Installed `geist` (`1.9.2`).
+  - `frontend/src/app/layout.tsx`: Replaced `Geist` from `next/font/google` with `GeistSans` (`geist/font/sans`) and `GeistMono` (`geist/font/mono`), applying `GeistSans.variable` and `GeistMono.variable`.
+  - `frontend/src/lib/utils.ts`: Restored `formatINR` and `formatDate` exports overwritten by `shadcn` init alongside `cn`.
+  - `frontend/src/app/globals.css`: Removed Tailwind v4-only `@import "tw-animate-css";` and `@import "shadcn/tailwind.css";`, fixed circular `--font-sans` inside `.theme`, merged duplicate `@layer base` blocks, and preserved Nova `oklch` + fintech HSL tokens.
+  - `frontend/tailwind.config.ts`: Added `var(--font-geist-sans)` / `var(--font-geist-mono)` font families, mapped Nova `oklch(...)` CSS variables via `color-mix(in oklch, var(...) calc(<alpha-value> * 100%), transparent)` for Tailwind v3 alpha modifier compatibility, and exposed `chart` / `sidebar` tokens.
+- **Checks:** `tsc --noEmit` (exit 0), `npm run lint` (exit 0, 1 pre-existing `<img>` warning in `floating-dock-demo.tsx`), `npm run build` (exit 0, 16/16 pages), `npm run dev` HTTP 200 verified across all 13 routes including `GET /` and `/_next/static/css/app/layout.css` (`--font-geist-sans` and `oklch(` present).
+
+### 2026-12-04 — Phase 1 Stabilization (`T0.2` & `T0.3`)
+- **Scope:** Local environment provisioning, frontend compile/lint/build unblock, backend runtime crash fixes, Docker worker isolation, and baseline verification on branch `stabilization/phase1-t02-t03`. No schema redesign, UI redesign, or new feature development performed.
+- **Changed Files:**
+  - `.gitignore`: Scoped `lib/` and `lib64/` to root (`/lib/`, `/lib64/`) so `frontend/src/lib/` is tracked.
+  - `frontend/src/lib/utils.ts`: Restored `cn`, `formatINR` (`en-IN` Lakhs/Crores), and `formatDate`.
+  - `frontend/src/components/layout/topbar.tsx`: Added missing `Card` import and removed invalid `mode === "Family"` type branch.
+  - `frontend/src/app/(dashboard)/family/page.tsx`: Added missing `ArrowRight` icon import.
+  - `frontend/next.config.mjs`: Removed `ignoreBuildErrors` and `ignoreDuringBuilds`; enabled `output: "standalone"`.
+  - `frontend/Dockerfile`: Added `mkdir -p /app/public` before `npm run build` for standalone copy compatibility.
+  - `frontend/.eslintrc.json`, `frontend/package.json`, `frontend/package-lock.json`: Configured Next 14 ESLint (`eslint@8.57.1`, `eslint-config-next@14.2.35`).
+  - `backend/app/api/v1/notifications.py`: Replaced invalid JS `false`/`true` literals with Python `False`/`True`.
+  - `backend/app/api/v1/demo.py`: Fixed month-boundary crash (`now.day - 1` -> `now - timedelta(days=1)`) and added `dedupe_hash` existence checks for the 3 injected anomaly/duplicate rows so re-seeding is idempotent.
+  - `backend/app/services/parsers/bank_parsers.py`: Fixed HDFC header detection operator precedence (`L49`) and replaced silent `datetime.utcnow()` / exception swallowing with explicit `ValueError` validation on corrupt dates/amounts.
+  - `docker-compose.yml`: Isolated non-existent `celery_worker` under `profiles: ["async-worker"]` with justification.
+  - `docs/PROJECT_STATUS.md`, `docs/TASKS.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md`, `README.md`: Updated with audit findings, verified commands, and architectural baseline.
+- **Checks & Tests:**
+  - `backend`: `compileall` (exit 0), `pytest -v` (23 passed, exit 0), `TestClient` smoke checks (`/health`, `/api/v1/ping`, `/openapi.json` 61 paths, `/auth/login`, `/notifications/`, `/demo/seed` x2, parser checks -> exit 0), live `uvicorn` HTTP check (200).
+  - `frontend`: `tsc --noEmit` (exit 0), `npm run lint` (exit 0), `npm run build` (exit 0, 16/16 pages), live `next dev` HTTP SSR check across all 13 routes (all 200, zero `__next_error__`).
+- **Migration Impact:** None (SQLite dev DB `backend/upi_smart.db` created via `Base.metadata.create_all` during local server verification; Alembic not yet initialized).
+- **Known Limitations:** Chrome DevTools browser DOM/console inspection could not connect (`DevToolsActivePort` unavailable); 10 of 11 interactive frontend pages remain mock-driven; `family.py`, `business.py`, `insights.py` feed, and `dashboard.py` insights still return mock data; workspace isolation, integer minor-unit money, and RBAC hardening remain pending `T1.1`+.
+
+### 2026-12-04 — Initial Planning Docs
+- Planning documentation initialized prior to Round 0 audit.

@@ -1,0 +1,2 @@
+# Deployment
+Inspect existing deployment before selecting provider. Proposed Vercel frontend/API and Supabase database/auth where compatible. Document env variable names, migration command, seed command, build command and health checks. Keep service credentials server-only. Use separate demo database; verify auth callbacks and workspace isolation on deployed URL. Run smoke tests and record deployment version. Prepare rollback to previous build; do not reset production data.

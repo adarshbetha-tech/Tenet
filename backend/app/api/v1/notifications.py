@@ -34,7 +34,7 @@ async def list_notifications(current_user: User = Depends(get_current_user)):
             "message": "You have spent ₹12,800 of your ₹15,000 monthly limit.",
             "severity": "warning",
             "time_ago": "2 hours ago",
-            "is_read": false,
+            "is_read": False,
         },
         {
             "id": "notif_2",
@@ -43,7 +43,7 @@ async def list_notifications(current_user: User = Depends(get_current_user)):
             "message": "Ananya requested approval for ₹2,499 at Converse Store.",
             "severity": "info",
             "time_ago": "3 hours ago",
-            "is_read": false,
+            "is_read": False,
         },
         {
             "id": "notif_3",
@@ -52,7 +52,7 @@ async def list_notifications(current_user: User = Depends(get_current_user)):
             "message": "Duplicate UPI RRN 432190882001 was skipped in SBI statement import.",
             "severity": "danger",
             "time_ago": "Yesterday",
-            "is_read": true,
+            "is_read": True,
         },
     ]
 
