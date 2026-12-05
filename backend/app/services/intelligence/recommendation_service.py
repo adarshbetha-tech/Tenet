@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -230,6 +230,56 @@ async def generate_workspace_recommendations(
                 },
                 "rationale": "Detected via periodicity clustering across historical payee amounts and intervals.",
                 "action_label": "View Subscriptions",
+            }
+        )
+
+    # 8. Emergency fund target suggestion (requires explicit user confirmation before creating a goal)
+    monthly_exp_minor = int(analytics.get("monthly_expenditure_minor") or total_exp_minor or 0)
+    has_emergency = any("emergency" in (g.get("name") or "").lower() for g in goals)
+    if monthly_exp_minor > 0 and not has_emergency:
+        emergency_target_minor = max(100_000, monthly_exp_minor * 3)
+        suggested_monthly_minor = max(50_000, emergency_target_minor // 6)
+        target_dt = (now + timedelta(days=180)).strftime("%Y-%m-%d")
+        recommendations.append(
+            {
+                "id": "rec_goal_emergency_fund",
+                "type": "goal_suggestion",
+                "severity": "info",
+                "title": "Build a 3-Month Emergency Reserve Goal",
+                "description": (
+                    f"Based on your trailing monthly expenditure (₹{paise_to_rupees(monthly_exp_minor):,.2f}), "
+                    f"a recommended emergency target is ₹{paise_to_rupees(emergency_target_minor):,.2f} "
+                    f"(~₹{paise_to_rupees(suggested_monthly_minor):,.2f}/month over 6 months)."
+                ),
+                "suggested_goal": {
+                    "name": "Emergency Reserve (3 Months)",
+                    "target_amount_minor": emergency_target_minor,
+                    "target_date": target_dt,
+                    "priority": "high",
+                    "recommended_monthly_minor": suggested_monthly_minor,
+                },
+                "rationale": "Derived from settled non-transfer debit expenditure; unallocated bank balances are not auto-assigned.",
+                "action_label": "Create Goal with Confirmation",
+            }
+        )
+
+    # 9. Recurring subscription savings opportunity
+    recurring_items = analytics.get("recurring_detected") or []
+    subs = [r for r in recurring_items if r.get("recurring_type") == "subscription" and float(r.get("amount", 0)) > 0]
+    if subs:
+        sub_total = sum(float(s.get("amount", 0)) for s in subs)
+        recommendations.append(
+            {
+                "id": "rec_recurring_subscriptions",
+                "type": "recurring_review",
+                "severity": "info",
+                "title": f"Review {len(subs)} active recurring subscription(s)",
+                "description": (
+                    f"Detected ₹{sub_total:,.2f}/cycle across recurring subscriptions "
+                    f"({', '.join(str(s.get('payee_merchant')) for s in subs[:3])}). Consolidating unused plans frees recurring cash flow."
+                ),
+                "rationale": "Identified from periodic interval matching across imported/settled debits.",
+                "action_label": "Inspect Subscriptions",
             }
         )
 

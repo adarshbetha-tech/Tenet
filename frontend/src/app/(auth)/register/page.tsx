@@ -352,8 +352,9 @@ export default function RegisterPage() {
   return (
     <React.Suspense
       fallback={
-        <div className="min-h-screen bg-background flex items-center justify-center text-sm text-muted-foreground">
-          Loading sign-up...
+        <div className="w-full max-w-md mx-auto flex items-center justify-center py-20 text-muted-foreground text-sm gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading registration...
         </div>
       }
     >

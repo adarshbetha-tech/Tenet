@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Users,
   Wallet,
 } from "lucide-react";
@@ -20,52 +21,35 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/ui/empty-state";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  WorkspaceSelectionCards,
+  resolveBackendWorkspaceType,
+  type ParentalRoleChoice,
+  type PrimaryWorkspaceTrack,
+} from "@/components/onboarding/workspace-selection-cards";
 import { useAuth } from "@/components/providers/auth-provider";
-import { ApiError, workspaceApi, type WorkspaceSummary, type WorkspaceType } from "@/lib/api";
+import { ApiError, workspaceApi, type WorkspaceSummary } from "@/lib/api";
 import { WORKSPACE_META } from "@/lib/navigation";
 
-const ICON_BY_TYPE: Record<WorkspaceType, React.ComponentType<{ className?: string }>> = {
-  personal: Wallet,
-  minor: Coins,
-  parent: Users,
-  business: Building2,
-};
+function belongsToTrack(ws: WorkspaceSummary, track: PrimaryWorkspaceTrack): boolean {
+  if (track === "parental") return ws.workspace_type === "parent" || ws.workspace_type === "minor";
+  return ws.workspace_type === track;
+}
 
 export default function SelectWorkspacePage() {
   const router = useRouter();
-  const { status, user, activeWorkspace, switchWorkspace, refreshSession, logout } = useAuth();
+  const { status, user, activeWorkspace, switchWorkspace, logout } = useAuth();
 
   const [workspaces, setWorkspaces] = React.useState<WorkspaceSummary[]>([]);
   const [loadingList, setLoadingList] = React.useState(true);
   const [listError, setListError] = React.useState<string | null>(null);
   const [switchingId, setSwitchingId] = React.useState<string | null>(null);
 
-  const [createOpen, setCreateOpen] = React.useState(false);
-  const [newName, setNewName] = React.useState("");
-  const [newType, setNewType] = React.useState<WorkspaceType>("personal");
-  const [creating, setCreating] = React.useState(false);
+  const [selectedTrack, setSelectedTrack] = React.useState<PrimaryWorkspaceTrack>("personal");
+  const [parentalRole, setParentalRole] = React.useState<ParentalRoleChoice>("parent");
 
   const loadWorkspaces = React.useCallback(async () => {
     setLoadingList(true);
@@ -97,6 +81,11 @@ export default function SelectWorkspacePage() {
   const handleSelectWorkspace = async (ws: WorkspaceSummary) => {
     setSwitchingId(ws.id);
     try {
+      if (ws.onboarding_completed === false) {
+        await switchWorkspace(ws.id, false);
+        router.push(`/onboarding?wsId=${encodeURIComponent(ws.id)}`);
+        return;
+      }
       await switchWorkspace(ws.id, true);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Failed to switch workspace");
@@ -105,45 +94,27 @@ export default function SelectWorkspacePage() {
     }
   };
 
-  const handleCreateWorkspace = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newName.trim().length < 2) {
-      toast.error("Workspace name must be at least 2 characters.");
-      return;
+  const trackWorkspaces = workspaces.filter((w) => {
+    if (selectedTrack === "parental") {
+      return w.workspace_type === parentalRole;
     }
-    setCreating(true);
-    try {
-      const created = await workspaceApi.create({
-        name: newName.trim(),
-        workspace_type: newType,
-      });
-      toast.success(`Created ${WORKSPACE_META[created.workspace_type].label}: ${created.name}`);
-      setCreateOpen(false);
-      setNewName("");
-      await refreshSession();
-      await loadWorkspaces();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.detail : "Unable to create workspace");
-    } finally {
-      setCreating(false);
-    }
-  };
+    return belongsToTrack(w, selectedTrack);
+  });
 
   if (status === "loading") {
     return (
       <div className="min-h-screen bg-background p-6 sm:p-10 max-w-5xl mx-auto space-y-6">
         <Skeleton className="h-10 w-64" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Skeleton className="h-44 rounded-xl" />
-          <Skeleton className="h-44 rounded-xl" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Skeleton className="h-52 rounded-xl" />
+          <Skeleton className="h-52 rounded-xl" />
+          <Skeleton className="h-52 rounded-xl" />
         </div>
       </div>
     );
   }
 
-  if (status === "unauthenticated") {
-    return null;
-  }
+  if (status === "unauthenticated") return null;
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col justify-between">
@@ -170,70 +141,51 @@ export default function SelectWorkspacePage() {
       <main className="max-w-5xl w-full mx-auto px-6 py-10 space-y-8 flex-1">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Select Financial Workspace</h1>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+              Financial Workspace Hub
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
+              Choose Your Workspace Experience
+            </h1>
             <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-              Every workspace is verified server-side. Creating a workspace only grants ownership over that new workspace—parent–minor oversight requires explicit minor consent.
+              Switch between authorized Personal, Parental (Parent / Minor), and Business workspaces without signing out, or onboard a new bank account.
             </p>
           </div>
 
-          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-            <DialogTrigger
-              render={
-                <Button size="sm" className="gap-1.5 shrink-0">
-                  <Plus className="h-4 w-4" />
-                  Create Workspace
-                </Button>
-              }
-            />
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Create Authorized Workspace</DialogTitle>
-                <DialogDescription>
-                  Launch a dedicated Personal, Minor, Parent, or Business workspace.
-                </DialogDescription>
-              </DialogHeader>
-              <form onSubmit={handleCreateWorkspace} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="ws-name" className="text-xs font-semibold">
-                    Workspace Name
-                  </label>
-                  <Input
-                    id="ws-name"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Enter workspace name"
-                    required
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold">Workspace Type</label>
-                  <Select
-                    value={newType}
-                    onValueChange={(v) => {
-                      if (typeof v === "string") setNewType(v as WorkspaceType);
-                    }}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="personal">Personal Finance</SelectItem>
-                      <SelectItem value="minor">Minor Finance</SelectItem>
-                      <SelectItem value="parent">Parent Finance</SelectItem>
-                      <SelectItem value="business">Business Finance</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <DialogFooter>
-                  <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
-                  <Button type="submit" disabled={creating}>
-                    {creating ? "Creating..." : "Create Workspace"}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          <Button
+            size="sm"
+            onClick={() =>
+              router.push(
+                `/onboarding?mode=new&track=${selectedTrack}&role=${resolveBackendWorkspaceType(selectedTrack, parentalRole)}`
+              )
+            }
+            className="gap-1.5 shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            New {selectedTrack === "parental" ? parentalRole.toUpperCase() : selectedTrack.toUpperCase()} Setup
+          </Button>
         </div>
+
+        {user?.onboarding_status === "in_progress" && (
+          <Card className="p-4 border-primary/40 bg-primary/5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs">
+              <Sparkles className="h-4 w-4 text-primary shrink-0" />
+              <span>
+                Your guided onboarding is currently at <strong>Step {user.onboarding_step ?? 2} of 7</strong>.
+              </span>
+            </div>
+            <Button size="sm" onClick={() => router.push("/onboarding")} className="gap-1.5">
+              Resume Onboarding <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </Card>
+        )}
+
+        <WorkspaceSelectionCards
+          selectedTrack={selectedTrack}
+          parentalRole={parentalRole}
+          onSelectTrack={setSelectedTrack}
+          onSelectParentalRole={setParentalRole}
+        />
 
         {listError && (
           <Card className="p-4 border-destructive/40 bg-destructive/10 text-destructive flex items-center justify-between gap-3 text-xs">
@@ -242,94 +194,135 @@ export default function SelectWorkspacePage() {
               <span>{listError}</span>
             </div>
             <Button variant="outline" size="sm" onClick={() => void loadWorkspaces()} className="gap-1.5">
-              <RefreshCw className="h-3.5 w-3.5" />
-              Retry
+              <RefreshCw className="h-3.5 w-3.5" /> Retry
             </Button>
           </Card>
         )}
 
-        {loadingList ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <Skeleton className="h-44 rounded-xl" />
-            <Skeleton className="h-44 rounded-xl" />
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">
+              Authorized{" "}
+              {selectedTrack === "parental"
+                ? parentalRole === "parent"
+                  ? "Parent / Guardian"
+                  : "Child / Minor"
+                : selectedTrack.charAt(0).toUpperCase() + selectedTrack.slice(1)}{" "}
+              Workspaces ({trackWorkspaces.length})
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              Total active across your account: {workspaces.length}
+            </span>
           </div>
-        ) : workspaces.length === 0 ? (
-          <EmptyState
-            icon={Wallet}
-            title="No Authorized Workspaces Found"
-            description="Create your first Personal, Minor, Parent, or Business workspace to begin."
-            actionLabel="Create Workspace"
-            onAction={() => setCreateOpen(true)}
-          />
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {workspaces.map((ws) => {
-              const meta = WORKSPACE_META[ws.workspace_type];
-              const Icon = ICON_BY_TYPE[ws.workspace_type] || Wallet;
-              const isCurrent = activeWorkspace?.id === ws.id;
-              return (
-                <Card
-                  key={ws.id}
-                  className={`p-6 flex flex-col justify-between gap-5 transition-all ${
-                    isCurrent ? "border-primary/60 shadow-fintech-card" : "hover:border-primary/40"
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className={`p-2.5 rounded-xl border w-fit ${meta.accentClass}`}>
-                        <Icon className="h-5 w-5" />
+
+          {loadingList ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Skeleton className="h-36 rounded-xl" />
+              <Skeleton className="h-36 rounded-xl" />
+            </div>
+          ) : trackWorkspaces.length === 0 ? (
+            <Card className="p-6 flex flex-wrap items-center justify-between gap-4 border-dashed">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold">No workspace created under this option yet</p>
+                <p className="text-xs text-muted-foreground">
+                  Launch guided onboarding to configure your profile, select your Indian bank, and connect accounts or import statements.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() =>
+                  router.push(
+                    `/onboarding?mode=new&track=${selectedTrack}&role=${resolveBackendWorkspaceType(selectedTrack, parentalRole)}`
+                  )
+                }
+                className="gap-1.5"
+              >
+                <Plus className="h-4 w-4" />
+                Create{" "}
+                {selectedTrack === "parental"
+                  ? parentalRole === "parent"
+                    ? "Parent"
+                    : "Minor"
+                  : selectedTrack}{" "}
+                Workspace
+              </Button>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {trackWorkspaces.map((ws) => {
+                const meta = WORKSPACE_META[ws.workspace_type];
+                const Icon =
+                  ws.workspace_type === "business"
+                    ? Building2
+                    : ws.workspace_type === "parent"
+                    ? Users
+                    : ws.workspace_type === "minor"
+                    ? Coins
+                    : Wallet;
+                const isCurrent = activeWorkspace?.id === ws.id;
+                const needsResume = ws.onboarding_completed === false;
+                return (
+                  <Card
+                    key={ws.id}
+                    className={`p-5 flex flex-col justify-between gap-4 transition-all ${
+                      isCurrent ? "border-primary/60 shadow-fintech-card" : "hover:border-primary/40"
+                    }`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className={`p-2 rounded-xl border w-fit ${meta.accentClass}`}>
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {needsResume && <Badge variant="warning" className="text-[10px]">Setup In Progress</Badge>}
+                          <Badge variant="outline" className="text-[10px] font-mono uppercase">
+                            {meta.shortLabel}
+                          </Badge>
+                          <Badge variant="secondary" className="text-[10px] font-mono">
+                            {ws.role}
+                          </Badge>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="outline" className="text-[10px] font-mono uppercase">
-                          {meta.shortLabel}
-                        </Badge>
-                        <Badge variant="secondary" className="text-[10px] font-mono">
-                          {ws.role}
-                        </Badge>
+                      <div>
+                        <h3 className="text-base font-bold">{ws.name}</h3>
+                        <p className="text-xs text-muted-foreground mt-0.5">{meta.description}</p>
                       </div>
                     </div>
 
-                    <div>
-                      <h2 className="text-lg font-bold text-foreground">{ws.name}</h2>
-                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                        {meta.description}
-                      </p>
+                    <div className="flex items-center justify-between pt-2 border-t border-border">
+                      <span className="text-[11px] font-mono text-muted-foreground">
+                        Currency: {ws.currency}
+                      </span>
+                      <Button
+                        size="sm"
+                        onClick={() => void handleSelectWorkspace(ws)}
+                        disabled={switchingId === ws.id}
+                        className="gap-1.5"
+                      >
+                        {switchingId === ws.id ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Opening...
+                          </>
+                        ) : (
+                          <>
+                            {needsResume ? "Resume Setup" : isCurrent ? "Continue Dashboard" : "Open Dashboard"}
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </Button>
                     </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-border">
-                    <span className="text-[11px] font-mono text-muted-foreground">
-                      Currency: {ws.currency}
-                    </span>
-                    <Button
-                      size="sm"
-                      onClick={() => void handleSelectWorkspace(ws)}
-                      disabled={switchingId === ws.id}
-                      className="gap-1.5"
-                    >
-                      {switchingId === ws.id ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Opening...
-                        </>
-                      ) : (
-                        <>
-                          {isCurrent ? "Continue Workspace" : "Open Workspace"}
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        )}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         <Card className="p-4 bg-secondary/30 flex items-center gap-3 text-xs text-muted-foreground">
           <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
           <span>
-            Workspace permissions are enforced server-side (`deps.py`). Direct URL tampering or switching into an unowned workspace returns HTTP `403`.
+            Workspace permissions and Parent–Minor consent links are verified server-side on every request. Selecting a Parent role never grants access to another user&apos;s accounts without consent.
           </span>
         </Card>
       </main>

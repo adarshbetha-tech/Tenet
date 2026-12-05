@@ -27,14 +27,9 @@ export default function ForgotPasswordPage() {
         </div>
         <div className="flex gap-2.5 pt-2">
           <Link href="/login" className="flex-1">
-            <Button variant="outline" className="w-full gap-1.5" size="sm">
+            <Button className="w-full gap-1.5" size="sm">
               <ArrowLeft className="h-4 w-4" />
-              Back to Login
-            </Button>
-          </Link>
-          <Link href="/register" className="flex-1">
-            <Button className="w-full" size="sm">
-              Create New Account
+              Continue with Mobile OTP
             </Button>
           </Link>
         </div>

@@ -1,8 +1,8 @@
 # Project Status — `T1`–`T7` End-to-End Prototype Complete (`docs/PROJECT_STATUS.md`)
 
-**Last Updated:** 2026-12-05 (Account-Aware Transaction Filtering, Dark-Mode Chart Palette, Twilio Verify Live & UI Polish)  
-**Branch:** `main` (`d6aeed0` + `T6` + `0011`)  
-**Scope:** Completed FinSight end-to-end across Personal, Minor, Parent, Family, and Business workflows: Alembic `0011_real_world_accounts_family`; `BankingIntegrationProvider` adapter (`/api/v1/banking/*`) supporting 6 bank account types and per-account `personal`/`family`/`joint` ownership; full multi-attribute account & transaction filtering across `GET /transactions/`, `GET /transactions/export`, and `/transactions`; zero-fake-account registration -> `/onboarding` vs existing-user direct `/dashboard` login; theme-aware Recharts & dark-mode palette fixes, instructional form placeholders, merged desktop `Sidebar`/`TopBar` branding, animated `/login` & `/register`, and zero demo UI clutter; live Twilio Verify (`verify.twilio.com`) SMS OTP service connected on local runtime (`127.0.0.1:8002` + `localhost:3000`); and DB-backed Family shared expenses & intelligent `/dashboard` analytics. Note: live Supabase PostgreSQL (`aws-0-ap-southeast-2.pooler.supabase.com:5432`) remains pending network reachability / IPv4 access.
+**Last Updated:** 2026-12-05 (Merged `origin/main` `0011` AA Consents + `0012` Real-World Bank Onboarding, Family Joint Analytics, Account Transaction Filters & UI Polish)  
+**Branch:** `main` (`0011_onboarding_and_aa_consent` -> `0012_real_world_accounts_family`)  
+**Scope:** Merged `origin/main` (`2e2777a`, `0011_onboarding_and_aa_consent` Account Aggregator consents, unified OTP, `StatementUploader`, confirmation-gated goal suggestions) with real-world platform features (`0012_real_world_accounts_family`, per-account `personal`/`family`/`joint` ownership & 6 banking account types, Family Finance shared expenses/contributions, account-aware `GET /transactions/` & `/export` filtering, theme-aware dark-mode Recharts & instructional placeholders, merged desktop `Sidebar`/`TopBar`, animated `/login` & `/register`, live Twilio Verify OTP, and production UI cleanup).
 
 ---
 

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Landmark, Plus, RefreshCw, Wallet } from "lucide-react";
+import { ArrowUpRight, FileSpreadsheet, Landmark, Link2, Plus, RefreshCw, ShieldOff, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,9 +30,11 @@ import {
 } from "@/components/ui/table";
 import { useAuth } from "@/components/providers/auth-provider";
 import {
+  aaApi,
   ApiError,
   workspaceApi,
   type AccountOwnershipType,
+  type BankConsentRecord,
   type WorkspaceAccount,
 } from "@/lib/api";
 import {
@@ -41,11 +43,12 @@ import {
   formatAccountTypeLabel,
   getOwnershipMeta,
 } from "@/lib/account-types";
-import { formatINR } from "@/lib/utils";
+import { formatDate, formatINR } from "@/lib/utils";
 
 export default function AccountsPage() {
   const { activeWorkspace, refreshSession } = useAuth();
   const [accounts, setAccounts] = React.useState<WorkspaceAccount[]>([]);
+  const [consents, setConsents] = React.useState<BankConsentRecord[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [ownershipFilter, setOwnershipFilter] = React.useState<AccountOwnershipType | "all">("all");
@@ -59,6 +62,7 @@ export default function AccountsPage() {
   const [openingBalanceInr, setOpeningBalanceInr] = React.useState("");
   const [creating, setCreating] = React.useState(false);
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const canCreate =
     activeWorkspace &&
@@ -69,10 +73,14 @@ export default function AccountsPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await workspaceApi.getAccounts(activeWorkspace.id, {
-        ownershipType: ownershipFilter,
-      });
+      const [data, consentList] = await Promise.all([
+        workspaceApi.getAccounts(activeWorkspace.id, {
+          ownershipType: ownershipFilter,
+        }),
+        aaApi.listConsents(activeWorkspace.id).catch(() => []),
+      ]);
       setAccounts(data);
+      setConsents(Array.isArray(consentList) ? consentList : []);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to load accounts");
     } finally {
@@ -130,6 +138,34 @@ export default function AccountsPage() {
     }
   };
 
+  const handleSyncConsent = async (consentId: string) => {
+    if (!activeWorkspace) return;
+    setBusyId(consentId);
+    try {
+      const res = await aaApi.syncConsent(activeWorkspace.id, consentId);
+      toast.success(res.message);
+      await loadAccounts();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Sync failed");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevokeConsent = async (consentId: string) => {
+    if (!activeWorkspace) return;
+    setBusyId(consentId);
+    try {
+      await aaApi.revokeConsent(activeWorkspace.id, consentId);
+      toast.success("Account Aggregator consent revoked.");
+      await loadAccounts();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Failed to revoke consent");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -144,6 +180,16 @@ export default function AccountsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link href={activeWorkspace ? `/onboarding?wsId=${encodeURIComponent(activeWorkspace.id)}&step=4` : "/onboarding"}>
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <Link2 className="h-3.5 w-3.5" /> Guided Bank Connect
+            </Button>
+          </Link>
+          <Link href="/import">
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Upload Statement
+            </Button>
+          </Link>
           {canCreate && (
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
               <DialogTrigger
@@ -248,7 +294,7 @@ export default function AccountsPage() {
         </div>
       </div>
 
-      {/* Ownership & Data Scope Filters */}
+      {/* Ownership Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {(["all", "personal", "family", "joint"] as const).map((item) => (
@@ -379,6 +425,58 @@ export default function AccountsPage() {
               })}
             </TableBody>
           </Table>
+        </Card>
+      )}
+
+      {consents.length > 0 && (
+        <Card className="p-5 space-y-3">
+          <h2 className="text-sm font-semibold">Account Aggregator Consents</h2>
+          <div className="space-y-2">
+            {consents.map((c) => (
+              <div key={c.id} className="rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <p className="font-semibold">
+                    {c.bank_name} ({c.selected_account_mask || c.account_type})
+                  </p>
+                  <p className="text-[11px] text-muted-foreground font-mono">
+                    {c.consent_handle} · {c.provider_name}
+                    {c.last_synced_at ? ` · Synced ${formatDate(c.last_synced_at)}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge
+                    variant={
+                      c.status === "approved" ? "income" : c.status === "pending" ? "warning" : "destructive"
+                    }
+                  >
+                    {c.status}
+                  </Badge>
+                  {c.status === "approved" && (
+                    <>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={busyId === c.id}
+                        onClick={() => void handleSyncConsent(c.id)}
+                        className="gap-1"
+                      >
+                        <RefreshCw className="h-3 w-3" /> Sync Now
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={busyId === c.id}
+                        onClick={() => void handleRevokeConsent(c.id)}
+                        className="gap-1 text-destructive"
+                      >
+                        <ShieldOff className="h-3 w-3" /> Revoke
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </Card>
       )}
     </div>

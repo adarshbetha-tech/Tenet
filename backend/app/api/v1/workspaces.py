@@ -19,6 +19,7 @@ from app.db.session import get_db
 from app.models.entities import (
     Account,
     AuditLog,
+    BankConsent,
     LedgerEntry,
     ParentMinorLink,
     Transaction,
@@ -27,6 +28,11 @@ from app.models.entities import (
     WorkspaceMembership,
 )
 from app.services.banking.provider import normalize_account_type, normalize_ownership_type
+from app.services.integrations.account_aggregator import (
+    ALL_VALID_ACCOUNT_TYPES,
+    get_bank_catalog,
+    mask_account_number,
+)
 from app.services.ledger_service import (
     LedgerServiceError,
     create_account_with_opening_ledger,
@@ -47,6 +53,21 @@ class CreateWorkspaceRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=150)
     workspace_type: str
     currency: str = "INR"
+    profile_metadata: Optional[Dict[str, Any]] = None
+    onboarding_completed: Optional[bool] = None
+    skip_default_account: bool = False
+
+
+class OnboardWorkspaceProfileRequest(BaseModel):
+    workspace_type: Literal["personal", "minor", "parent", "business"]
+    name: str = Field(..., min_length=2, max_length=150)
+    full_name: Optional[str] = Field(None, min_length=2, max_length=150)
+    email: Optional[str] = Field(None, max_length=255)
+    business_category: Optional[str] = Field(None, max_length=120)
+    gstin: Optional[str] = Field(None, max_length=30)
+    guardian_or_minor_note: Optional[str] = Field(None, max_length=255)
+    workspace_id: Optional[str] = None
+    skip_default_account: bool = True
 
 
 class CreateAccountRequest(BaseModel):
@@ -59,6 +80,11 @@ class CreateAccountRequest(BaseModel):
     is_demo: bool = False
     integration_provider: Optional[str] = "manual"
     external_account_ref: Optional[str] = None
+    nickname: Optional[str] = Field(None, max_length=100)
+    account_holder_name: Optional[str] = Field(None, max_length=150)
+    ifsc_code: Optional[str] = Field(None, max_length=20)
+    connection_source: str = Field("manual", max_length=30)
+    provider_account_ref: Optional[str] = Field(None, max_length=120)
 
 
 class UpdateAccountRequest(BaseModel):
@@ -133,9 +159,144 @@ async def list_my_workspaces(
             "role": mem.role,
             "currency": ws.currency,
             "owner_user_id": ws.owner_user_id,
+            "onboarding_completed": bool(getattr(ws, "onboarding_completed", True)),
+            "profile_metadata": getattr(ws, "profile_metadata", None) or {},
         }
         for ws, mem in rows
     ]
+
+
+@router.get("/banks/catalog")
+async def get_supported_banks_catalog(
+    current_user: User = Depends(get_current_user),
+):
+    _ = current_user
+    return get_bank_catalog()
+
+
+@router.post("/onboard-profile", status_code=status.HTTP_201_CREATED)
+async def onboard_workspace_profile(
+    req: OnboardWorkspaceProfileRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    ws_type = req.workspace_type.strip().lower()
+    role_by_type = {
+        "personal": "owner",
+        "minor": "minor_member",
+        "parent": "parent_guardian",
+        "business": "owner",
+    }
+
+    if req.full_name:
+        current_user.full_name = req.full_name.strip()
+    if req.email and req.email.strip():
+        clean_email = req.email.strip().lower()
+        if clean_email != current_user.email:
+            clash = (
+                await db.execute(select(User).where(User.email == clean_email, User.id != current_user.id))
+            ).scalars().first()
+            if clash:
+                raise HTTPException(status_code=409, detail="Email address is already linked to another account.")
+            current_user.email = clean_email
+
+    profile_meta: Dict[str, Any] = {}
+    if req.business_category:
+        profile_meta["business_category"] = req.business_category.strip()
+    if req.gstin:
+        profile_meta["gstin"] = req.gstin.strip().upper()
+    if req.guardian_or_minor_note:
+        profile_meta["parent_minor_note"] = req.guardian_or_minor_note.strip()
+
+    ws: Optional[Workspace] = None
+    role = role_by_type[ws_type]
+    if req.workspace_id:
+        row = (
+            await db.execute(
+                select(Workspace, WorkspaceMembership)
+                .join(WorkspaceMembership, WorkspaceMembership.workspace_id == Workspace.id)
+                .where(
+                    Workspace.id == req.workspace_id,
+                    WorkspaceMembership.user_id == current_user.id,
+                    WorkspaceMembership.status == "active",
+                    Workspace.is_active == True,
+                )
+            )
+        ).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Target workspace not found or access denied.")
+        ws, mem = row
+        role = mem.role
+        ws.name = req.name.strip()
+        ws.profile_metadata = {**(ws.profile_metadata or {}), **profile_meta}
+    else:
+        ws = Workspace(
+            name=req.name.strip(),
+            workspace_type=ws_type,
+            owner_user_id=current_user.id,
+            currency="INR",
+            is_active=True,
+            profile_metadata=profile_meta or None,
+            onboarding_completed=False,
+        )
+        db.add(ws)
+        await db.flush()
+        db.add(
+            WorkspaceMembership(
+                workspace_id=ws.id,
+                user_id=current_user.id,
+                role=role,
+                status="active",
+            )
+        )
+        if not req.skip_default_account:
+            db.add(
+                Account(
+                    workspace_id=ws.id,
+                    user_id=current_user.id,
+                    account_name=f"{req.name.strip()} Primary Account",
+                    account_number_mask="XX1001",
+                    bank_name="HDFC Bank" if ws_type != "business" else "State Bank of India",
+                    account_type="current" if ws_type == "business" else "savings",
+                    available_balance_minor=0,
+                    posted_balance_minor=0,
+                    currency="INR",
+                    is_simulated=True,
+                )
+            )
+
+    current_user.onboarding_status = "in_progress"
+    current_user.onboarding_step = 4
+    current_user.onboarding_metadata = {
+        **(current_user.onboarding_metadata or {}),
+        "active_onboarding_workspace_id": ws.id,
+        "selected_workspace_type": ws_type,
+    }
+    db.add(
+        AuditLog(
+            workspace_id=ws.id,
+            user_id=current_user.id,
+            action="ONBOARD_WORKSPACE_PROFILE",
+            entity_type="workspace",
+            entity_id=ws.id,
+            new_values={"workspace_type": ws_type, "name": ws.name},
+        )
+    )
+    await db.commit()
+    await db.refresh(ws)
+    return {
+        "workspace": {
+            "id": ws.id,
+            "name": ws.name,
+            "workspace_type": ws.workspace_type,
+            "role": role,
+            "currency": ws.currency,
+            "onboarding_completed": bool(ws.onboarding_completed),
+            "profile_metadata": ws.profile_metadata or {},
+        },
+        "onboarding_status": current_user.onboarding_status,
+        "onboarding_step": current_user.onboarding_step,
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -165,6 +326,8 @@ async def create_workspace(
         owner_user_id=current_user.id,
         currency=req.currency.upper(),
         is_active=True,
+        profile_metadata=req.profile_metadata,
+        onboarding_completed=True if req.onboarding_completed is None else bool(req.onboarding_completed),
     )
     db.add(ws)
     await db.flush()
@@ -177,19 +340,20 @@ async def create_workspace(
     )
     db.add(membership)
 
-    default_acc = Account(
-        workspace_id=ws.id,
-        user_id=current_user.id,
-        account_name=f"{req.name.strip()} Primary Account",
-        account_number_mask="XX1001",
-        bank_name="HDFC Bank" if ws_type != "business" else "SBI Current Account",
-        account_type="current" if ws_type == "business" else "savings",
-        available_balance_minor=0,
-        posted_balance_minor=0,
-        currency=ws.currency,
-        is_simulated=True,
-    )
-    db.add(default_acc)
+    if not req.skip_default_account:
+        default_acc = Account(
+            workspace_id=ws.id,
+            user_id=current_user.id,
+            account_name=f"{req.name.strip()} Primary Account",
+            account_number_mask="XX1001",
+            bank_name="HDFC Bank" if ws_type != "business" else "State Bank of India",
+            account_type="current" if ws_type == "business" else "savings",
+            available_balance_minor=0,
+            posted_balance_minor=0,
+            currency=ws.currency,
+            is_simulated=True,
+        )
+        db.add(default_acc)
     db.add(
         AuditLog(
             workspace_id=ws.id,
@@ -254,13 +418,19 @@ async def create_workspace_account(
     ctx: WorkspaceContext = Depends(require_workspace_role({"owner", "parent_guardian", "business_manager"})),
     db: AsyncSession = Depends(get_db),
 ):
+    clean_type = (req.account_type or "savings").strip().lower()
+    if clean_type not in ALL_VALID_ACCOUNT_TYPES:
+        try:
+            clean_type = normalize_account_type(req.account_type)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     try:
-        acc_type = normalize_account_type(req.account_type)
         own_type = normalize_ownership_type(req.ownership_type)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
     clean_key = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
+    masked_num = mask_account_number(req.account_number_mask)
     try:
         status_code, body, replayed = await create_account_with_opening_ledger(
             db,
@@ -268,14 +438,19 @@ async def create_workspace_account(
             user_id=ctx.user.id,
             account_name=req.account_name,
             bank_name=req.bank_name,
-            account_number_mask=req.account_number_mask,
-            account_type=acc_type,
+            account_number_mask=masked_num,
+            account_type=clean_type,
             ownership_type=own_type,
             initial_balance_minor=req.initial_balance_minor,
             is_demo=req.is_demo,
             integration_provider=req.integration_provider or "manual",
             external_account_ref=req.external_account_ref,
             mark_onboarding_complete=not req.is_demo,
+            nickname=req.nickname,
+            account_holder_name=req.account_holder_name,
+            ifsc_code=req.ifsc_code,
+            connection_source=req.connection_source,
+            provider_account_ref=req.provider_account_ref,
             idempotency_key=clean_key,
         )
     except LedgerServiceError as exc:
@@ -432,6 +607,52 @@ async def archive_workspace_account_post(
     db: AsyncSession = Depends(get_db),
 ):
     return await _archive_account_impl(account_id, ctx, db)
+
+
+@router.post("/{ws_id}/accounts/{account_id}/disconnect")
+async def disconnect_workspace_account(
+    account_id: str,
+    ctx: WorkspaceContext = Depends(require_workspace_role({"owner", "parent_guardian", "business_manager", "minor_member"})),
+    db: AsyncSession = Depends(get_db),
+):
+    acc = (
+        await db.execute(
+            select(Account).where(Account.id == account_id, Account.workspace_id == ctx.workspace.id)
+        )
+    ).scalars().first()
+    if not acc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found in active workspace")
+
+    now = datetime.now(timezone.utc)
+    acc.connection_status = "disconnected"
+    acc.updated_at = now
+
+    consents = (
+        await db.execute(
+            select(BankConsent).where(
+                BankConsent.workspace_id == ctx.workspace.id,
+                BankConsent.account_id == acc.id,
+                BankConsent.status.in_(["pending", "approved"]),
+            )
+        )
+    ).scalars().all()
+    for c in consents:
+        c.status = "revoked"
+        c.updated_at = now
+
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="DISCONNECT_BANK_ACCOUNT",
+            entity_type="account",
+            entity_id=acc.id,
+            new_values={"revoked_consents": len(consents)},
+        )
+    )
+    await db.commit()
+    await db.refresh(acc)
+    return {"success": True, "account": serialize_account(acc), "revoked_consents": len(consents)}
 
 
 @router.get("/{ws_id}/accounts/{account_id}/ledger")

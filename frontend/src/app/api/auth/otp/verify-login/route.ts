@@ -71,6 +71,8 @@ export async function POST(request: NextRequest) {
       hasDemoAccounts: Boolean(data.has_demo_accounts),
       hasRealAccounts: Boolean(data.has_real_accounts),
       activeWorkspaceId: defaultWs?.id ?? null,
+      is_new_user: Boolean(data.is_new_user),
+      onboarding: data.onboarding ?? null,
     });
 
     setSessionCookies(response, {

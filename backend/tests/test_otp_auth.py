@@ -357,6 +357,8 @@ async def test_otp_security_bounds_cooldown_expiry_attempts_and_enumeration(otp_
         headers={"X-Forwarded-For": "10.0.0.21"},
     )
     assert daily_blocked.status_code == 429
+    assert "Retry-After" in daily_blocked.headers
+    assert "try again in" in daily_blocked.json()["detail"].lower()
 
     # Per-IP hourly rate limit (OTP_IP_HOURLY_LIMIT = 15)
     ip_addr = "10.0.0.99"

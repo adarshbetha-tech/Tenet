@@ -8,7 +8,6 @@ import {
   Building2,
   CalendarClock,
   Coins,
-  Info,
   Layers,
   Menu,
   ShieldCheck,
@@ -181,29 +180,26 @@ export default function HomePage() {
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="md:hidden pt-4 pb-2 border-t border-border mt-3 space-y-3">
-            <div className="flex flex-col space-y-1.5 text-xs font-medium">
+            <div className="flex flex-col space-y-1.5 text-xs font-medium uppercase tracking-wider">
               <button
                 type="button"
                 onClick={() => scrollToSection("what-we-solve")}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+                className="px-3 py-2 rounded-lg hover:bg-secondary text-left text-muted-foreground hover:text-foreground"
               >
-                <Target className="h-3.5 w-3.5 text-primary" />
                 What We Solve
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection("workspaces")}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+                className="px-3 py-2 rounded-lg hover:bg-secondary text-left text-muted-foreground hover:text-foreground"
               >
-                <Layers className="h-3.5 w-3.5 text-primary" />
                 Workspaces
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection("about-us")}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+                className="px-3 py-2 rounded-lg hover:bg-secondary text-left text-muted-foreground hover:text-foreground"
               >
-                <Info className="h-3.5 w-3.5 text-primary" />
                 About Us
               </button>
             </div>

@@ -54,6 +54,9 @@ class User(Base):
     phone_number = Column(String(20), nullable=True, index=True)
     phone_verified_at = Column(DateTime(timezone=True), nullable=True)
     onboarding_completed_at = Column(DateTime(timezone=True), nullable=True)
+    onboarding_status = Column(String(30), default="completed", nullable=False)
+    onboarding_step = Column(Integer, default=7, nullable=False)
+    onboarding_metadata = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -95,6 +98,8 @@ class Workspace(Base):
     owner_user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     currency = Column(String(10), default="INR", nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    profile_metadata = Column(JSON, nullable=True)
+    onboarding_completed = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -216,6 +221,13 @@ class Account(Base):
     external_account_ref = Column(String(120), nullable=True)
     last_synced_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
+    nickname = Column(String(100), nullable=True)
+    account_holder_name = Column(String(150), nullable=True)
+    ifsc_code = Column(String(20), nullable=True)
+    connection_source = Column(String(30), default="manual", nullable=False)
+    connection_status = Column(String(30), default="connected", nullable=False)
+    provider_account_ref = Column(String(120), nullable=True)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -265,6 +277,8 @@ class RawIngest(Base):
     workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
+    bank_consent_id = Column(String(36), ForeignKey("bank_consents.id", ondelete="SET NULL"), nullable=True)
+    sync_source = Column(String(30), default="upload", nullable=False)
     file_name = Column(String(255), nullable=False)
     file_type = Column(String(50), nullable=False)
     file_sha256 = Column(String(64), nullable=True, index=True)
@@ -920,7 +934,7 @@ class OtpChallenge(Base):
     __tablename__ = "otp_challenges"
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('register', 'login', 'phone_verify')",
+            "purpose IN ('register', 'login', 'phone_verify', 'unified')",
             name="ck_otp_purpose_valid",
         ),
         CheckConstraint("attempt_count >= 0", name="ck_otp_attempt_non_negative"),
@@ -1104,3 +1118,39 @@ class FamilyContribution(Base):
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
     shared_expense = relationship("FamilySharedExpense", back_populates="contributions")
+
+
+class BankConsent(Base):
+    """Persistent Account Aggregator consent and discovery session metadata."""
+
+    __tablename__ = "bank_consents"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'expired', 'revoked', 'failed')",
+            name="ck_bank_consent_status_valid",
+        ),
+        Index("ix_bank_consents_ws_status", "workspace_id", "status"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider_name = Column(String(120), nullable=False, default="FinSight AA Sandbox")
+    is_simulated = Column(Boolean, default=True, nullable=False)
+    bank_name = Column(String(100), nullable=False)
+    account_type = Column(String(50), nullable=False, default="savings")
+    account_holder_name = Column(String(150), nullable=True)
+    ifsc_code = Column(String(20), nullable=True)
+    nickname = Column(String(100), nullable=True)
+    consent_handle = Column(String(120), nullable=False, unique=True, index=True)
+    redirect_url = Column(String(500), nullable=True)
+    discovered_accounts = Column(JSON, nullable=True)
+    selected_account_ref = Column(String(120), nullable=True)
+    selected_account_mask = Column(String(50), nullable=True)
+    status = Column(String(24), default="pending", nullable=False, index=True)
+    error_reason = Column(String(255), nullable=True)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
