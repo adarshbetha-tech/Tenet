@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { FileSpreadsheet, Link2, Plus, RefreshCw, ShieldOff, Unlink, Wallet } from "lucide-react";
+import { ArrowUpRight, FileSpreadsheet, Landmark, Link2, Plus, RefreshCw, ShieldOff, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,21 +29,39 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAuth } from "@/components/providers/auth-provider";
-import { aaApi, ApiError, workspaceApi, type BankConsentRecord, type WorkspaceAccount } from "@/lib/api";
+import {
+  aaApi,
+  ApiError,
+  workspaceApi,
+  type AccountOwnershipType,
+  type BankConsentRecord,
+  type WorkspaceAccount,
+} from "@/lib/api";
+import {
+  ACCOUNT_TYPE_OPTIONS,
+  OWNERSHIP_OPTIONS,
+  formatAccountTypeLabel,
+  getOwnershipMeta,
+} from "@/lib/account-types";
 import { formatDate, formatINR } from "@/lib/utils";
 
 export default function AccountsPage() {
-  const { activeWorkspace } = useAuth();
+  const { activeWorkspace, refreshSession } = useAuth();
   const [accounts, setAccounts] = React.useState<WorkspaceAccount[]>([]);
   const [consents, setConsents] = React.useState<BankConsentRecord[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [ownershipFilter, setOwnershipFilter] = React.useState<AccountOwnershipType | "all">("all");
+
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [accName, setAccName] = React.useState("");
   const [bankName, setBankName] = React.useState("");
   const [mask, setMask] = React.useState("");
   const [accType, setAccType] = React.useState("savings");
+  const [ownType, setOwnType] = React.useState<AccountOwnershipType>("personal");
+  const [openingBalanceInr, setOpeningBalanceInr] = React.useState("");
   const [creating, setCreating] = React.useState(false);
+  const [updatingId, setUpdatingId] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const canCreate =
@@ -56,7 +74,9 @@ export default function AccountsPage() {
     setError(null);
     try {
       const [data, consentList] = await Promise.all([
-        workspaceApi.getAccounts(activeWorkspace.id),
+        workspaceApi.getAccounts(activeWorkspace.id, {
+          ownershipType: ownershipFilter,
+        }),
         aaApi.listConsents(activeWorkspace.id).catch(() => []),
       ]);
       setAccounts(data);
@@ -66,7 +86,7 @@ export default function AccountsPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspace]);
+  }, [activeWorkspace, ownershipFilter]);
 
   React.useEffect(() => {
     void loadAccounts();
@@ -75,6 +95,7 @@ export default function AccountsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeWorkspace) return;
+    const balanceMinor = Math.max(0, Math.round((Number.parseFloat(openingBalanceInr || "0") || 0) * 100));
     setCreating(true);
     try {
       await workspaceApi.createAccount(activeWorkspace.id, {
@@ -82,18 +103,38 @@ export default function AccountsPage() {
         bank_name: bankName.trim(),
         account_number_mask: mask.trim(),
         account_type: accType,
-        connection_source: "manual",
+        ownership_type: ownType,
+        initial_balance_minor: balanceMinor,
+        is_demo: false,
       });
-      toast.success("Masked bank account added.");
+      toast.success("Bank account connected.");
       setDialogOpen(false);
       setAccName("");
       setBankName("");
       setMask("");
-      await loadAccounts();
+      setOpeningBalanceInr("");
+      await Promise.all([loadAccounts(), refreshSession()]);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Could not add account");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleReclassify = async (
+    accountId: string,
+    patch: { ownership_type?: AccountOwnershipType; account_type?: string }
+  ) => {
+    if (!activeWorkspace) return;
+    setUpdatingId(accountId);
+    try {
+      await workspaceApi.updateAccount(activeWorkspace.id, accountId, patch);
+      toast.success("Account classification updated.");
+      await Promise.all([loadAccounts(), refreshSession()]);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Failed to update account classification");
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -125,31 +166,20 @@ export default function AccountsPage() {
     }
   };
 
-  const handleDisconnectAccount = async (accountId: string) => {
-    if (!activeWorkspace) return;
-    setBusyId(accountId);
-    try {
-      await workspaceApi.disconnectAccount(activeWorkspace.id, accountId);
-      toast.success("Bank connection disconnected while preserving ledger history.");
-      await loadAccounts();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.detail : "Failed to disconnect account");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Connected Bank &amp; Workspace Accounts</h1>
+          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+            <Landmark className="h-6 w-6 text-primary" />
+            Bank Accounts &amp; Ownership
+          </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Masked INR accounts scoped inside <strong>{activeWorkspace?.name}</strong> (integer paise precision).
+            Classify each bank account individually (Personal, Family, or Joint) across Savings, Current, Salary, Joint, FD, and RD accounts.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href={activeWorkspace ? `/onboarding?wsId=${encodeURIComponent(activeWorkspace.id)}&step=4` : "/onboarding"}>
             <Button variant="outline" size="sm" className="gap-1.5">
               <Link2 className="h-3.5 w-3.5" /> Guided Bank Connect
@@ -166,72 +196,118 @@ export default function AccountsPage() {
                 render={
                   <Button size="sm" className="gap-1.5">
                     <Plus className="h-4 w-4" />
-                    Add Account
+                    Connect Bank Account
                   </Button>
                 }
               />
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Add Masked Bank Account</DialogTitle>
+                  <DialogTitle>Add &amp; Classify Bank Account</DialogTitle>
                   <DialogDescription>
-                    Creates a synthetic or statement-backed account in {activeWorkspace?.name}. Never enter PINs or passwords.
+                    Add an account to {activeWorkspace?.name} with its exact account type and ownership classification.
                   </DialogDescription>
                 </DialogHeader>
-                <form onSubmit={handleCreate} className="space-y-4">
-                  <div className="space-y-1.5 text-xs">
+                <form onSubmit={handleCreate} className="space-y-3.5">
+                  <div className="space-y-1 text-xs">
                     <label className="font-semibold">Account Label</label>
                     <Input
                       value={accName}
                       onChange={(e) => setAccName(e.target.value)}
-                      placeholder="e.g. HDFC Primary Savings"
+                      placeholder="Enter bank account label"
                       required
                     />
                   </div>
-                  <div className="space-y-1.5 text-xs">
-                    <label className="font-semibold">Bank Name</label>
-                    <Input
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                      placeholder="e.g. HDFC Bank, State Bank of India"
-                      required
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="space-y-1.5">
-                      <label className="font-semibold">Last 4 Digits / Mask</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1 text-xs">
+                      <label className="font-semibold">Bank Name</label>
                       <Input
-                        value={mask}
-                        onChange={(e) => setMask(e.target.value)}
-                        placeholder="e.g. XX4821"
+                        value={bankName}
+                        onChange={(e) => setBankName(e.target.value)}
+                        placeholder="Enter bank name"
                         required
                       />
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-1 text-xs">
+                      <label className="font-semibold">Account Number / Last 4 Digits</label>
+                      <Input
+                        value={mask}
+                        onChange={(e) => setMask(e.target.value)}
+                        placeholder="Enter bank account number"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="space-y-1">
                       <label className="font-semibold">Account Type</label>
                       <select
                         value={accType}
                         onChange={(e) => setAccType(e.target.value)}
-                        className="w-full h-9 rounded-md border bg-background px-2.5 text-xs"
+                        className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
                       >
-                        <option value="savings">Savings</option>
-                        <option value="salary">Salary</option>
-                        <option value="current">Current</option>
-                        <option value="business_savings">Business Savings</option>
-                        <option value="minor_savings">Minor Savings</option>
-                        <option value="other">Other</option>
+                        {ACCOUNT_TYPE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-semibold">Ownership</label>
+                      <select
+                        value={ownType}
+                        onChange={(e) => setOwnType(e.target.value as AccountOwnershipType)}
+                        className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                      >
+                        {OWNERSHIP_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
+
+                  <div className="space-y-1 text-xs">
+                    <label className="font-semibold">Opening Balance (INR)</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={openingBalanceInr}
+                      onChange={(e) => setOpeningBalanceInr(e.target.value)}
+                      placeholder="Enter opening balance (INR)"
+                    />
+                  </div>
+
                   <DialogFooter>
                     <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
                     <Button type="submit" disabled={creating}>
-                      {creating ? "Saving..." : "Create"}
+                      {creating ? "Connecting..." : "Connect Account"}
                     </Button>
                   </DialogFooter>
                 </form>
               </DialogContent>
             </Dialog>
           )}
+        </div>
+      </div>
+
+      {/* Ownership Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(["all", "personal", "family", "joint"] as const).map((item) => (
+            <Button
+              key={item}
+              size="xs"
+              variant={ownershipFilter === item ? "default" : "outline"}
+              onClick={() => setOwnershipFilter(item)}
+              className="capitalize"
+            >
+              {item === "all" ? "All Ownership" : item}
+            </Button>
+          ))}
         </div>
       </div>
 
@@ -249,70 +325,104 @@ export default function AccountsPage() {
       ) : accounts.length === 0 ? (
         <EmptyState
           icon={Wallet}
-          title="No accounts in this workspace"
-          description="Connect a bank via Account Aggregator sandbox or upload a statement to get started."
+          title="No matching accounts found"
+          description="Connect a bank account or clear filters to view your linked accounts."
         />
       ) : (
-        <Card className="p-4">
+        <Card className="p-4 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Account</TableHead>
                 <TableHead>Institution</TableHead>
-                <TableHead>Mask</TableHead>
-                <TableHead>Type / Source</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Available</TableHead>
-                <TableHead className="text-right">Posted</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>Account Type</TableHead>
+                <TableHead>Ownership</TableHead>
+                <TableHead>Source</TableHead>
+                <TableHead className="text-right">Available Balance</TableHead>
+                <TableHead className="text-right">Posted Balance</TableHead>
+                <TableHead className="text-right">Transactions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {accounts.map((acc) => (
-                <TableRow key={acc.id}>
-                  <TableCell className="font-medium">
-                    <div>
-                      <span>{acc.nickname || acc.account_name}</span>
-                      {acc.is_simulated && <Badge variant="secondary" className="ml-1.5 text-[10px]">Simulated</Badge>}
-                    </div>
-                    {acc.last_synced_at && (
-                      <p className="text-[10px] text-muted-foreground">
-                        Last synced: {formatDate(acc.last_synced_at)}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell>{acc.bank_name}</TableCell>
-                  <TableCell className="font-mono text-xs">{acc.account_number_mask}</TableCell>
-                  <TableCell className="text-xs capitalize">
-                    {acc.account_type.replace("_", " ")} ·{" "}
-                    <span className="text-muted-foreground">{acc.connection_source || "manual"}</span>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={acc.connection_status === "revoked" || acc.connection_status === "disconnected" ? "destructive" : "income"} className="text-[10px]">
-                      {acc.connection_status || "connected"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
-                    {formatINR(acc.available_balance_minor)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums font-semibold">
-                    {formatINR(acc.posted_balance_minor)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {acc.connection_status !== "disconnected" && (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        disabled={busyId === acc.id}
-                        onClick={() => void handleDisconnectAccount(acc.id)}
-                        className="gap-1 text-muted-foreground hover:text-destructive"
+              {accounts.map((acc) => {
+                const ownMeta = getOwnershipMeta(acc.ownership_type);
+                return (
+                  <TableRow key={acc.id}>
+                    <TableCell className="font-medium">
+                      <div>{acc.account_name}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">
+                        {acc.account_number_mask}
+                      </div>
+                    </TableCell>
+                    <TableCell>{acc.bank_name}</TableCell>
+                    <TableCell>
+                      {canCreate ? (
+                        <select
+                          aria-label={`Account type for ${acc.account_name}`}
+                          value={acc.account_type}
+                          disabled={updatingId === acc.id}
+                          onChange={(e) =>
+                            void handleReclassify(acc.id, { account_type: e.target.value })
+                          }
+                          className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
+                        >
+                          {ACCOUNT_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span>{formatAccountTypeLabel(acc.account_type)}</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {canCreate ? (
+                        <select
+                          aria-label={`Ownership for ${acc.account_name}`}
+                          value={acc.ownership_type || "personal"}
+                          disabled={updatingId === acc.id}
+                          onChange={(e) =>
+                            void handleReclassify(acc.id, {
+                              ownership_type: e.target.value as AccountOwnershipType,
+                            })
+                          }
+                          className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
+                        >
+                          {OWNERSHIP_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Badge variant="outline" className={`text-[10px] ${ownMeta.badgeClass}`}>
+                          {ownMeta.label}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {acc.integration_provider === "aa_sandbox" ? "Bank Adapter" : "Connected"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {formatINR(acc.available_balance_minor / 100)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums font-semibold">
+                      {formatINR(acc.posted_balance_minor / 100)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Link
+                        href={`/transactions?account_id=${encodeURIComponent(acc.id)}`}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
-                        <Unlink className="h-3 w-3" /> Disconnect
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
+                        Ledger <ArrowUpRight className="h-3 w-3" />
+                      </Link>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </Card>

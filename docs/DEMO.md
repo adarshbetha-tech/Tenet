@@ -46,3 +46,11 @@
 
 ## 11. Gemini AI Assistant (`/assistant`)
 - **10 specialized agents, 51 read-only workspace-authorized tools** (`app/services/ai/tool_registry.py`): ask *"What happens if I spend ₹8,000 today?"*, *"Why is my financial health score low?"*, *"Why was my child's ₹3,500 payment flagged?"*, or *"What happens if my customers pay late?"*.
+
+## 12. Financial Reliability & Interruption Resilience Demo (Synthetic Records)
+1. **Starting Available Balance:** `₹8,000.00` (`800000` paise) in synthetic minor wallet.
+2. **Minor Submits `₹3,500.00` Simulated Payment:** Returns HTTP `202` (`pending_approval`). Available balance becomes `₹4,500.00`; posted balance remains `₹8,000.00` (`₹3,500.00` reserved).
+3. **Parent Approves:** Posted balance settles to `₹4,500.00` (`available == posted == ₹4,500.00`).
+4. **Idempotent Retry (`Idempotency-Key`):** Retrying the same request replays the original response with `X-Idempotent-Replay: true` and **zero additional deduction**.
+5. **Rejected Payment:** Submitting a second `₹3,500.00` request and rejecting it releases the `₹3,500.00` hold back to `available_balance_minor`.
+6. **Backend Restart & Consistency Check:** Stopping and restarting the backend preserves pending approvals, reserved holds, and notifications; `GET /api/v1/workspaces/{ws_id}/reconciliation/check` confirms `consistent: true`.

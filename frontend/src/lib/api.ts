@@ -23,6 +23,8 @@ export interface WorkspaceSummary {
   profile_metadata?: Record<string, unknown>;
 }
 
+export type AccountOwnershipType = "personal" | "family" | "joint";
+
 export interface WorkspaceAccount {
   id: string;
   workspace_id: string;
@@ -30,11 +32,14 @@ export interface WorkspaceAccount {
   bank_name: string;
   account_number_mask: string;
   account_type: string;
+  ownership_type?: AccountOwnershipType;
   available_balance_minor: number;
   posted_balance_minor: number;
   balance: number;
   currency: string;
   is_simulated?: boolean;
+  is_demo?: boolean;
+  integration_provider?: string | null;
   is_active?: boolean;
   nickname?: string | null;
   account_holder_name?: string | null;
@@ -322,10 +327,16 @@ export const workspaceApi = {
       "/api/proxy/workspaces/onboard-profile",
       { method: "POST", body: JSON.stringify(payload) }
     ),
-  getAccounts: (wsId: string) =>
-    apiRequest<WorkspaceAccount[]>(`/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts`, {
+  getAccounts: (wsId: string, opts?: { ownershipType?: AccountOwnershipType | "all" }) => {
+    const qs = new URLSearchParams();
+    if (opts?.ownershipType && opts.ownershipType !== "all") {
+      qs.set("ownership_type", opts.ownershipType);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<WorkspaceAccount[]>(`/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts${suffix}`, {
       workspaceId: wsId,
-    }),
+    });
+  },
   createAccount: (
     wsId: string,
     payload: {
@@ -333,7 +344,9 @@ export const workspaceApi = {
       bank_name: string;
       account_number_mask: string;
       account_type?: string;
+      ownership_type?: AccountOwnershipType;
       initial_balance_minor?: number;
+      is_demo?: boolean;
       nickname?: string;
       account_holder_name?: string;
       ifsc_code?: string;
@@ -351,6 +364,26 @@ export const workspaceApi = {
     apiRequest<{ success: boolean; account: WorkspaceAccount; revoked_consents: number }>(
       `/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts/${encodeURIComponent(accountId)}/disconnect`,
       { method: "POST", workspaceId: wsId }
+    ),
+  updateAccount: (
+    wsId: string,
+    accountId: string,
+    payload: {
+      account_name?: string;
+      bank_name?: string;
+      account_number_mask?: string;
+      account_type?: string;
+      ownership_type?: AccountOwnershipType;
+      is_active?: boolean;
+    }
+  ) =>
+    apiRequest<WorkspaceAccount>(
+      `/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts/${encodeURIComponent(accountId)}`,
+      {
+        method: "PATCH",
+        workspaceId: wsId,
+        body: JSON.stringify(payload),
+      }
     ),
   listLinkedMinors: (parentWsId: string) =>
     apiRequest<Array<Record<string, unknown>>>(
@@ -2565,5 +2598,124 @@ export const parentRiskApi = {
         minorWsId
       )}/risk-assessment?amount_minor=${amountMinor}&payee_merchant=${encodeURIComponent(payeeMerchant)}`,
       { workspaceId: wsId }
+    ),
+};
+
+export interface FamilyContributionRecord {
+  id: string;
+  member_name: string;
+  member_role: string;
+  target_share_minor: number;
+  contributed_minor: number;
+  remaining_minor: number;
+  target_share: number;
+  contributed: number;
+  status: string;
+  notes?: string | null;
+}
+
+export interface FamilySharedExpenseRecord {
+  id: string;
+  title: string;
+  category_name: string;
+  account_id?: string | null;
+  paid_by_name: string;
+  total_amount_minor: number;
+  total_amount: number;
+  contributed_minor: number;
+  contributed: number;
+  remaining_minor: number;
+  split_mode: string;
+  status: "active" | "settled" | string;
+  expense_date: string;
+  notes?: string | null;
+  contributions: FamilyContributionRecord[];
+}
+
+export interface FamilyOverviewResponse {
+  workspace_id: string;
+  workspace_name: string;
+  shared_accounts: WorkspaceAccount[];
+  family_balance_minor: number;
+  family_balance: number;
+  members: Array<{ user_id: string; name: string; email: string; role: string; source: string }>;
+  linked_minors_count: number;
+  member_contributions_summary: Array<{
+    member_name: string;
+    member_role: string;
+    total_share_minor: number;
+    total_contributed_minor: number;
+    pending_minor: number;
+    contributions_count: number;
+    total_share: number;
+    total_contributed: number;
+    pending: number;
+  }>;
+  shared_expenses: FamilySharedExpenseRecord[];
+  standalone_contributions: Array<{
+    id: string;
+    member_name: string;
+    member_role: string;
+    target_share_minor: number;
+    contributed_minor: number;
+    status: string;
+    notes?: string | null;
+    created_at: string;
+  }>;
+  summary: {
+    total_shared_expenses_minor: number;
+    total_shared_expenses: number;
+    total_contributed_minor: number;
+    total_contributed: number;
+    total_pending_minor: number;
+    total_pending: number;
+    shared_accounts_count: number;
+    members_tracked: number;
+  };
+}
+
+export const familyApi = {
+  getOverview: (wsId: string) =>
+    apiRequest<FamilyOverviewResponse>("/api/proxy/family/overview", { workspaceId: wsId }),
+  addMember: (
+    wsId: string,
+    payload: { full_name: string; role?: string; monthly_contribution_target_minor?: number }
+  ) =>
+    apiRequest<Record<string, unknown>>("/api/proxy/family/members", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  createSharedExpense: (
+    wsId: string,
+    payload: {
+      title: string;
+      category_name?: string;
+      total_amount_minor: number;
+      account_id?: string | null;
+      paid_by_name?: string;
+      split_mode?: "equal" | "custom" | "percentage";
+      notes?: string;
+      shares: Array<{
+        member_name: string;
+        member_role?: string;
+        target_share_minor?: number;
+        already_contributed_minor?: number;
+      }>;
+    }
+  ) =>
+    apiRequest<Record<string, unknown>>("/api/proxy/family/shared-expenses", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  recordContribution: (wsId: string, contributionId: string, amountMinor: number, notes?: string) =>
+    apiRequest<Record<string, unknown>>(
+      `/api/proxy/family/contributions/${encodeURIComponent(contributionId)}/record`,
+      {
+        method: "POST",
+        workspaceId: wsId,
+        body: JSON.stringify({ amount_minor: amountMinor, notes }),
+      }
     ),
 };

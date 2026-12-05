@@ -640,6 +640,17 @@ async def disconnect_workspace_account(
     return {"success": True, "account": serialize_account(acc), "revoked_consents": len(consents)}
 
 
+from app.services.reconciliation_service import check_workspace_ledger_consistency
+
+
+@router.get("/{ws_id}/reconciliation/check")
+async def get_workspace_reconciliation_check(
+    ctx: WorkspaceContext = Depends(require_workspace_role({"owner", "parent_guardian", "business_manager", "minor_member"})),
+    db: AsyncSession = Depends(get_db),
+):
+    return await check_workspace_ledger_consistency(db, ctx.workspace.id)
+
+
 @router.get("/{ws_id}/accounts/{account_id}/ledger")
 async def get_account_ledger(
     account_id: str,
