@@ -86,7 +86,6 @@ export const WORKSPACE_NAV_ITEMS: Record<WorkspaceType, WorkspaceNavItem[]> = {
   personal: [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, status: "connected" },
     { label: "Accounts", href: "/accounts", icon: Wallet, status: "connected" },
-    { label: "Family & Joint", href: "/family", icon: Users, status: "connected" },
     { label: "Transactions", href: "/transactions", icon: Receipt, status: "connected" },
     { label: "Import Statements", href: "/import", icon: FileSpreadsheet, status: "connected" },
     { label: "Categories", href: "/categories", icon: Tags, status: "connected" },
@@ -117,7 +116,6 @@ export const WORKSPACE_NAV_ITEMS: Record<WorkspaceType, WorkspaceNavItem[]> = {
   parent: [
     { label: "Dashboard", href: "/parent", icon: LayoutDashboard, status: "connected" },
     { label: "Accounts", href: "/accounts", icon: Wallet, status: "connected" },
-    { label: "Family & Joint", href: "/family", icon: Users, status: "connected" },
     { label: "Linked Minors", href: "/parent/minors", icon: Users, status: "connected" },
     { label: "Manage Allowances", href: "/parent/allowances", icon: Coins, status: "connected" },
     { label: "Minor Transactions", href: "/parent/minor-transactions", icon: Receipt, status: "connected" },
@@ -151,39 +149,4 @@ export const WORKSPACE_NAV_ITEMS: Record<WorkspaceType, WorkspaceNavItem[]> = {
 export function getDefaultRouteForWorkspace(type?: WorkspaceType | null): string {
   if (!type || !(type in WORKSPACE_META)) return "/dashboard";
   return WORKSPACE_META[type].defaultRoute;
-}
-
-export function getPrimaryHeaderNavItems(wsType: WorkspaceType): Array<{ label: string; href: string }> {
-  switch (wsType) {
-    case "minor":
-      return [
-        { label: "Home", href: "/minor" },
-        { label: "Transactions", href: "/transactions" },
-        { label: "Allowance", href: "/minor/allowance" },
-        { label: "Accounts", href: "/accounts" },
-      ];
-    case "parent":
-      return [
-        { label: "Home", href: "/parent" },
-        { label: "Minors", href: "/parent/minors" },
-        { label: "Approvals", href: "/parent/approvals" },
-        { label: "Family", href: "/family" },
-        { label: "Accounts", href: "/accounts" },
-      ];
-    case "business":
-      return [
-        { label: "Home", href: "/business" },
-        { label: "Transactions", href: "/transactions" },
-        { label: "Cash Flow", href: "/business/cash-flow" },
-        { label: "Accounts", href: "/accounts" },
-      ];
-    default:
-      return [
-        { label: "Home", href: "/dashboard" },
-        { label: "Transactions", href: "/transactions" },
-        { label: "Family", href: "/family" },
-        { label: "Forecasts", href: "/forecasts" },
-        { label: "Accounts", href: "/accounts" },
-      ];
-  }
 }

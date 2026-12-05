@@ -20,7 +20,6 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { AnimatedHeaderNav } from "@/components/layout/animated-header-nav";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SafeCubesBackground } from "@/components/ui/safe-cubes-bg";
@@ -105,37 +104,42 @@ export default function HomePage() {
             </span>
           </Link>
 
-          {/* Uniform Animated Header Navigation */}
-          <AnimatedHeaderNav
-            ariaLabel="Landing Sections"
-            className="hidden md:flex"
-            items={[
-              {
-                label: "What We Solve",
-                href: "#what-we-solve",
-                onClick: (e) => {
-                  e.preventDefault();
-                  scrollToSection("what-we-solve");
-                },
-              },
-              {
-                label: "Workspaces",
-                href: "#workspaces",
-                onClick: (e) => {
-                  e.preventDefault();
-                  scrollToSection("workspaces");
-                },
-              },
-              {
-                label: "About Us",
-                href: "#about-us",
-                onClick: (e) => {
-                  e.preventDefault();
-                  scrollToSection("about-us");
-                },
-              },
-            ]}
-          />
+          {/* Same-page smooth navigation */}
+          <nav
+            aria-label="Landing Sections"
+            className="hidden md:flex items-center gap-7"
+          >
+            <a
+              href="#what-we-solve"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("what-we-solve");
+              }}
+              className="text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+            >
+              What We Solve
+            </a>
+            <a
+              href="#workspaces"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("workspaces");
+              }}
+              className="text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Workspaces
+            </a>
+            <a
+              href="#about-us"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection("about-us");
+              }}
+              className="text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+            >
+              About Us
+            </a>
+          </nav>
 
           {/* Right Auth Actions */}
           <div className="hidden md:flex items-center space-x-2.5 shrink-0">

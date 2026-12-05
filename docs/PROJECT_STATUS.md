@@ -1,12 +1,13 @@
 # Project Status — `T1`–`T7` End-to-End Prototype Complete (`docs/PROJECT_STATUS.md`)
 
-**Last Updated:** 2026-12-05 (Merged `origin/main` `0011` AA Consents + `0012` Real-World Bank Onboarding, Family Joint Analytics, Account Transaction Filters & UI Polish)  
-**Branch:** `main` (`0011_onboarding_and_aa_consent` -> `0012_real_world_accounts_family`)  
-**Scope:** Merged `origin/main` (`2e2777a`, `0011_onboarding_and_aa_consent` Account Aggregator consents, unified OTP, `StatementUploader`, confirmation-gated goal suggestions) with real-world platform features (`0012_real_world_accounts_family`, per-account `personal`/`family`/`joint` ownership & 6 banking account types, Family Finance shared expenses/contributions, account-aware `GET /transactions/` & `/export` filtering, theme-aware dark-mode Recharts & instructional placeholders, merged desktop `Sidebar`/`TopBar`, animated `/login` & `/register`, live Twilio Verify OTP, and production UI cleanup).
+**Last Updated:** 2026-12-05 (`T8` FinSight Mobile OTP Auth, 7-Step Onboarding Persistence, Account Aggregator Sandbox Consent/Sync & Final Release Verification)  
+**Branch:** `main` (`f8e549d` + `T8`)  
+**Scope:** Added separated Login (`Welcome Back`, mobile number only) and Registration (`Create Your Account`, Full Name + mobile number) `+91` Twilio SMS OTP flows (`OTP_DAILY_SMS_LIMIT=20` local dev / `5` prod default, `OTP_MAX_ATTEMPTS=5`), persistent 7-step onboarding state (`0011_onboarding_and_aa_consent`), 3-card Workspace Selection Hub with Parental Parent/Minor role isolation, searchable Indian bank directory, full Account Aggregator consent lifecycle (`pending`, `approved`, `rejected`, `expired`, `revoked`, `failed`) with ledger-reconciled synchronization, reusable drag-and-drop `StatementUploader`, date-range dashboard filter, and confirmation-gated goal recommendations (`pytest` `73 passed`, `compileall` `0`, `tsc` `0`, `npm run lint` `0`, `npm run build` `65/65`).
 
 ---
 
 ## 1. Executive Summary
+FinSight v2.0 builds on the verified v1.0 baseline (`finsight-hackathon-stable-v1.0` at `2e2777a1f5d89a2743bec9d81c2395452950fc72`) on branch `feature/finsight-v2-intelligence`, adding Alembic `0012_finsight_v2_intelligence`, Financial Digital Twin simulation, Explainable Parental Risk Assessment, Receipt Intelligence & Split Allocations, 7-Factor Explainable Financial Health Score, Proactive Insights & Persistent Scheduler, 51 AI Agent tools, AA Provider Abstraction, and Safe PDF Statement support.
 
 Following the Round 0 audit, tasks **`T0.2` (Frontend Build Stabilization)** and **`T0.3` (Backend Runtime Crash & Docker Stabilization)** have been completed and verified:
 

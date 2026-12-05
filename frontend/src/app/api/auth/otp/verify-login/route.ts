@@ -65,11 +65,6 @@ export async function POST(request: NextRequest) {
     const response = NextResponse.json({
       user: data.user,
       workspaces,
-      accounts: data.accounts || [],
-      needsOnboarding: Boolean(data.needs_onboarding),
-      isNewUser: Boolean(data.is_new_user),
-      hasDemoAccounts: Boolean(data.has_demo_accounts),
-      hasRealAccounts: Boolean(data.has_real_accounts),
       activeWorkspaceId: defaultWs?.id ?? null,
       is_new_user: Boolean(data.is_new_user),
       onboarding: data.onboarding ?? null,

@@ -16,19 +16,25 @@
 | **Business Finance** | MSME / Kirana owner | Strictly isolated business accounts, transactions, sales, inventory, GST invoicing, P&L analysis, and 30/60/90-day cash-flow forecasting |
 
 ### Authentication & Security
-- **Mobile Number + 6-Digit OTP Flow:** UPI-style `/login` and `/register` authentication using Indian 10-digit mobile numbers (`+91`), HMAC-SHA256 signed OTP challenges (`/api/v1/auth/otp/{request,verify-login,verify-register}`), single-use replay prevention (`revoked_tokens`), and `HttpOnly` cookie + CSRF BFF session handling (zero JWTs in `localStorage`).
-  - **How OTP Works in Local / Demo Mode:** Because external SMS gateways are not connected in local development, requesting an OTP returns `otp_delivery_mode: "in_app_demo"` and renders the server-generated 6-digit OTP inside an on-screen SMS verification banner (with an **Auto-fill** helper). In `ENVIRONMENT=production`, `demo_otp` is suppressed and an SMS provider integration is required.
-  - **Quick Demo Sign-In:** Visit `/login` with seeded mobile number `9876543210` (or register any new 10-digit mobile number at `/register`) to verify OTP and enter `/dashboard`.
+- **Mobile Number + 6-Digit Twilio SMS OTP:** UPI-style `/login` (mobile number only) and `/register` (full name + mobile number) using Indian 10-digit mobile numbers (`+91`), HMAC-SHA256 signed OTP challenges (`/api/v1/auth/otp/unified/{request,verify}`), Twilio Verify SMS delivery (`OTP_DAILY_SMS_LIMIT=20` dev / `5` prod, `OTP_MAX_ATTEMPTS=5`, `OTP_RESEND_COOLDOWN_SECONDS=60`, `OTP_EXPIRY_SECONDS=600`), single-use replay prevention (`revoked_tokens`), and `HttpOnly` cookie + CSRF BFF session handling (zero JWTs in `localStorage`). *(Note: Twilio trial accounts restrict live SMS delivery to verified numbers).*
+- **Local Dev Demo Access:** `POST /api/v1/auth/dev-demo-login` (`{"workspace_type": "personal|minor|parent|business"}`) provides synthetic demo workspace sessions locally and is strictly disabled (`HTTP 403`) when `ENVIRONMENT=production`.
 - **Server-Side RBAC & Isolation:** Every API endpoint enforces active workspace membership (`get_active_workspace_context`), role permissions, and explicit `parent_minor_links` authorization.
-- **Exact Money Math:** Balances and monetary totals use `BigInteger` paise (`amount_minor`) and `Decimal` (`ROUND_HALF_UP`) in Python/SQL—never floating-point arithmetic or LLM-computed math.
+- **Exact Money Math & Failure Resilience:** Balances and monetary totals use `BigInteger` paise (`amount_minor`) and `Decimal` (`ROUND_HALF_UP`) in Python/SQL, atomic transactions, idempotency keys, balance holds/reversals, and read-only ledger reconciliation (`GET /api/v1/workspaces/{ws_id}/reconciliation/check`).
+
+### FinSight v2.0 Intelligence Modules
+- **Financial Digital Twin (`/api/v1/simulation/*`):** Non-mutating What-If scenario projections across Personal, Minor, Parent, and Business workspaces with seeded uncertainty bands and `insufficient_data` guards.
+- **Explainable Parental Intervention (`/api/v1/workspaces/{ws_id}/parent/minors/{minor_ws_id}/risk-assessment`):** Hard parental policy rules (`₹3,000` default threshold) combined with behavioral risk signals (`NEW_MERCHANT`, velocity, odd-hour) and real-time WebSocket notifications.
+- **Receipt Intelligence & Split Allocations (`/api/v1/receipts/*`):** JPEG/PNG/WebP/PDF validation, consent-gated Gemini multimodal extraction with deterministic fallback, and `TransactionCategoryAllocation` splits with zero double-counting in analytics, budgets, and CSV exports.
+- **Explainable Financial Health & Proactive Scheduler (`/api/v1/insights/health-score`, `/api/v1/proactive/*`):** Workspace-specific health scoring with data-coverage normalization, deduplicated proactive insights, and `BackgroundJobState` persistent scheduling without Redis/Celery.
+- **10 Specialized AI Agents & 51 Authorized Tools (`/api/v1/assistant/chat`):** Gemini-assisted orchestration with deterministic calculations and strict workspace RBAC.
 
 ---
 
 ## Technology Stack
 
 - **Frontend (`frontend/`):** Next.js `14.2.35` (App Router, `output: "standalone"`), React `18.3.1`, TypeScript `5.6.3` (`strict: true`), Tailwind CSS `3.4.14`, `Josefin Sans` (brand typography) + `Geist` (`geist/font`), shadcn/ui Base UI Nova (`@base-ui/react`), Recharts, Lucide Icons, Sonner, CMDK.
-- **Backend (`backend/`):** FastAPI, Uvicorn, SQLAlchemy 2 Async (`aiosqlite` / `asyncpg`), Alembic (`0001_round0_baseline` -> `0002_four_ws_money`), Pydantic v2, Argon2 (`passlib`), JWT (`python-jose`), Pandas, OpenPyXL, Scikit-learn (`TF-IDF + Logistic Regression`, statistical anomaly & recurring detectors).
-- **Database & Infra:** SQLite (`sqlite+aiosqlite:///./finsight.db`) for zero-Docker local development; PostgreSQL 16 + Redis 7 in `docker-compose.yml`.
+- **Backend (`backend/`):** FastAPI, Uvicorn, SQLAlchemy 2 Async (`aiosqlite` / `asyncpg`), Alembic (`0001_round0_baseline` -> `0013_merge_v2_and_real_world_accounts`), Pydantic v2, Argon2 (`passlib`), JWT (`python-jose`), Pandas, OpenPyXL, `pdfplumber`, Pillow, Scikit-learn, `google-genai`, and Twilio Verify.
+- **Database & Infra:** SQLite (`sqlite+aiosqlite:///./upi_smart.db`, 47 tables) for local development; Supabase PostgreSQL (currently unreachable from this network) / `docker-compose.yml`.
 
 ---
 
@@ -79,6 +85,9 @@ npm run build
 
 | Document | Purpose |
 |---|---|
+| [docs/PROBLEM_STATEMENT_COMPLIANCE.md](docs/PROBLEM_STATEMENT_COMPLIANCE.md) | 20/20 official hackathon problem statement compliance matrix |
+| [docs/AI_INTELLIGENCE.md](docs/AI_INTELLIGENCE.md) | FinSight v2.0 Digital Twin, Parental Risk, Receipt, Health Score & Proactive AI |
+| [docs/DEMO.md](docs/DEMO.md) | Step-by-step hackathon and financial reliability demonstration guide |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Finalized P0/P1/P2 requirements, workspace features & measurable acceptance criteria |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Repository structure, 4-workspace architecture, approval flow & WebSocket notifications |
 | [docs/DATABASE.md](docs/DATABASE.md) | ORM inventory, 4-workspace ER model, minor-unit money & Alembic migrations |

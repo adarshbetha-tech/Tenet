@@ -22,9 +22,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   analyticsApi,
   ApiError,
+  proactiveApi,
   type AnomalyItem,
   type ForecastResponse,
   type HealthScoreResponse,
+  type ProactiveInsightRecord,
   type RecommendationItem,
   type RecurringPatternItem,
 } from "@/lib/api";
@@ -37,6 +39,7 @@ export default function InsightsPage() {
   const [anomalies, setAnomalies] = React.useState<AnomalyItem[]>([]);
   const [recurring, setRecurring] = React.useState<RecurringPatternItem[]>([]);
   const [recs, setRecs] = React.useState<RecommendationItem[]>([]);
+  const [proactive, setProactive] = React.useState<ProactiveInsightRecord[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -45,18 +48,20 @@ export default function InsightsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [h, f, a, r, rec] = await Promise.all([
+      const [h, f, a, r, rec, pro] = await Promise.all([
         analyticsApi.getHealthScore(activeWorkspace.id),
         analyticsApi.getForecast(activeWorkspace.id),
         analyticsApi.getAnomalies(activeWorkspace.id, 30),
         analyticsApi.getRecurring(activeWorkspace.id),
         analyticsApi.getRecommendations(activeWorkspace.id),
+        proactiveApi.getInsights(activeWorkspace.id, true).catch(() => ({ workspace_id: activeWorkspace.id, total: 0, insights: [] })),
       ]);
       setHealth(h);
       setForecast(f);
       setAnomalies(a.items || []);
       setRecurring(r || []);
       setRecs(rec.recommendations || []);
+      setProactive(pro.insights || []);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Failed to load AI financial insights.");
     } finally {
@@ -235,7 +240,7 @@ export default function InsightsPage() {
               ) : (
                 <div className="space-y-2.5">
                   {recs.slice(0, 4).map((r) => (
-                    <div key={r.id} className="rounded-xl border border-border p-3 space-y-1.5 text-xs">
+                    <div key={r.id} className="rounded-xl border border-border p-3 space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold">{r.title}</span>
                         <Badge variant={r.severity === "high" ? "destructive" : "outline"} className="text-[10px]">
@@ -243,15 +248,60 @@ export default function InsightsPage() {
                         </Badge>
                       </div>
                       <p className="text-muted-foreground">{r.description}</p>
-                      <p className="text-[11px] font-mono text-muted-foreground border-t border-border/60 pt-1">
-                        Evidence: {r.rationale}
-                      </p>
                     </div>
                   ))}
                 </div>
               )}
             </Card>
           </div>
+
+          {proactive.length > 0 && activeWorkspace && (
+            <Card className="p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" /> Proactive Financial Alerts ({proactive.length})
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {proactive.map((ins) => (
+                  <div key={ins.id} className="rounded-xl border border-border p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">{ins.title}</span>
+                      <Badge variant={ins.priority === "critical" || ins.priority === "high" ? "destructive" : "outline"} className="text-[10px]">
+                        {ins.priority}
+                      </Badge>
+                    </div>
+                    <p className="text-muted-foreground">{ins.summary}</p>
+                    <p className="text-foreground/80">Action: {ins.recommended_action}</p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-[11px]"
+                        onClick={async () => {
+                          await proactiveApi.resolve(activeWorkspace.id, ins.id);
+                          setProactive((prev) => prev.filter((x) => x.id !== ins.id));
+                        }}
+                      >
+                        Resolve
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-[11px]"
+                        onClick={async () => {
+                          await proactiveApi.dismiss(activeWorkspace.id, ins.id);
+                          setProactive((prev) => prev.filter((x) => x.id !== ins.id));
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
         </>
       )}
     </div>

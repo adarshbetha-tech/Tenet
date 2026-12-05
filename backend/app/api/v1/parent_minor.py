@@ -38,6 +38,7 @@ from app.services.ledger_service import (
     submit_minor_payment,
 )
 from app.services.parent_minor_policy import (
+    assess_minor_spending_risk,
     compute_period_spend_minor,
     window_bounds,
 )
@@ -930,3 +931,28 @@ async def process_due_parent_allowances(
             )
 
     return {"processed_count": len(processed), "results": processed}
+
+
+@router.get("/{ws_id}/parent/minors/{minor_ws_id}/risk-assessment")
+async def get_minor_risk_assessment(
+    minor_ws_id: str,
+    amount_minor: int = Query(..., gt=0),
+    payee_merchant: str = Query(..., min_length=1, max_length=255),
+    vpa: Optional[str] = Query(None, max_length=150),
+    category_id: Optional[str] = Query(None),
+    ctx: WorkspaceContext = Depends(require_workspace_role({"owner", "parent_guardian"}, {"parent"})),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_linked_parent(ctx.workspace.id, minor_ws_id, ctx.user, db)
+    assessment = await assess_minor_spending_risk(
+        db,
+        minor_workspace_id=minor_ws_id,
+        amount_minor=amount_minor,
+        payee_merchant=payee_merchant,
+        vpa=vpa,
+        category_id=category_id,
+    )
+    return {
+        "minor_workspace_id": minor_ws_id,
+        **assessment,
+    }

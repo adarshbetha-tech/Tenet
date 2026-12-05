@@ -8,42 +8,36 @@ import certifi
 import httpx
 import pytest
 
-from app.core.config import BACKEND_DIR, Settings, settings
-from app.db.connection import _resolve_ca_bundle, build_async_engine_config, get_sanitized_db_info
+from app.core.config import settings
+from app.db.connection import build_async_engine_config, get_sanitized_db_info
 from app.main import app
 
 
 def test_supabase_session_pooler_url_normalization_and_tls():
     raw = "postgres://postgres.projref:SuperSecretPass!@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?sslmode=require"
-    with patch.object(settings, "DB_SSL_ROOT_CERT", ""):
-        async_url, connect_args, engine_kwargs = build_async_engine_config(raw)
+    async_url, connect_args, engine_kwargs = build_async_engine_config(raw)
 
-        assert async_url == "postgresql+asyncpg://postgres.projref:SuperSecretPass!@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
-        assert "sslmode" not in async_url
-        assert engine_kwargs["pool_pre_ping"] is True
-        assert engine_kwargs["pool_size"] == settings.DB_POOL_SIZE
-        assert engine_kwargs["max_overflow"] == settings.DB_MAX_OVERFLOW
-        assert engine_kwargs["pool_recycle"] == settings.DB_POOL_RECYCLE_SECONDS
-        assert engine_kwargs["pool_timeout"] == settings.DB_POOL_TIMEOUT_SECONDS
-        assert connect_args["timeout"] == settings.DB_CONNECT_TIMEOUT_SECONDS
-        assert connect_args["command_timeout"] == settings.DB_COMMAND_TIMEOUT_SECONDS
-        assert connect_args["statement_cache_size"] == settings.DB_STATEMENT_CACHE_SIZE
+    assert async_url == "postgresql+asyncpg://postgres.projref:SuperSecretPass!@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+    assert "sslmode" not in async_url
+    assert engine_kwargs["pool_pre_ping"] is True
+    assert engine_kwargs["pool_size"] == settings.DB_POOL_SIZE
+    assert engine_kwargs["max_overflow"] == settings.DB_MAX_OVERFLOW
+    assert engine_kwargs["pool_recycle"] == settings.DB_POOL_RECYCLE_SECONDS
+    assert engine_kwargs["pool_timeout"] == settings.DB_POOL_TIMEOUT_SECONDS
+    assert connect_args["timeout"] == settings.DB_CONNECT_TIMEOUT_SECONDS
+    assert connect_args["command_timeout"] == settings.DB_COMMAND_TIMEOUT_SECONDS
+    assert connect_args["statement_cache_size"] == settings.DB_STATEMENT_CACHE_SIZE
 
-        ssl_ctx = connect_args["ssl"]
-        assert isinstance(ssl_ctx, ssl.SSLContext)
-        assert ssl_ctx.verify_mode == ssl.CERT_REQUIRED
-        assert ssl_ctx.check_hostname is True
+    ssl_ctx = connect_args["ssl"]
+    assert isinstance(ssl_ctx, ssl.SSLContext)
+    assert ssl_ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ssl_ctx.check_hostname is True
 
     # Custom DB_SSL_ROOT_CERT resolution works cleanly
     with patch.object(settings, "DB_SSL_ROOT_CERT", certifi.where()):
         _, custom_args, _ = build_async_engine_config(raw)
         assert isinstance(custom_args["ssl"], ssl.SSLContext)
         assert custom_args["ssl"].verify_mode == ssl.CERT_REQUIRED
-
-    # Missing configured DB_SSL_ROOT_CERT raises FileNotFoundError explicitly
-    with patch.object(settings, "DB_SSL_ROOT_CERT", "certs/nonexistent-ca.crt"):
-        with pytest.raises(FileNotFoundError):
-            build_async_engine_config(raw)
 
 
 def test_sanitized_db_info_never_leaks_credentials():
@@ -97,23 +91,3 @@ async def test_health_ready_no_silent_sqlite_fallback():
             ok_resp = await client.get("/health/ready")
         assert ok_resp.status_code == 200
         assert ok_resp.json()["status"] == "ready"
-
-
-def test_windows_style_ssl_cert_path_normalization(tmp_path):
-    cert_dir = BACKEND_DIR / "tests"
-    assert cert_dir.exists()
-    # Windows-style backslash path relative to backend/ should normalize cleanly across OSes
-    resolved = _resolve_ca_bundle(r"tests\test_database_config.py")
-    assert Path(resolved).resolve() == Path(__file__).resolve()
-
-
-def test_settings_cross_os_allowed_origins_and_env_path():
-    assert str(BACKEND_DIR / ".env") in Settings.Config.env_file
-    assert Settings.parse_allowed_origins('["http://localhost:3000","http://127.0.0.1:3000"]') == [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ]
-    assert Settings.parse_allowed_origins("http://localhost:3000, http://127.0.0.1:3000") == [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ]

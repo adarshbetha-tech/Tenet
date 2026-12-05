@@ -21,12 +21,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceRestrictedCard } from "@/components/workspace/workspace-guard";
 import { analyticsApi, ApiError, type AnalyticsPeriod, type AnalyticsResponse } from "@/lib/api";
-import {
-  RECHARTS_AXIS_STROKE,
-  RECHARTS_GRID_STROKE,
-  RECHARTS_TICK_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from "@/lib/chart-theme";
 import { formatINR } from "@/lib/utils";
 
 const PERIODS: Array<{ value: AnalyticsPeriod; label: string }> = [
@@ -243,22 +237,21 @@ export default function ExpenseAnalysisPage() {
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={lineData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} opacity={0.55} />
-                  <XAxis
-                    dataKey="label"
-                    stroke={RECHARTS_AXIS_STROKE}
-                    tick={RECHARTS_TICK_STYLE}
-                    tickLine={{ stroke: RECHARTS_GRID_STROKE }}
-                  />
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} />
+                  <XAxis dataKey="label" stroke="hsl(var(--muted-foreground))" fontSize={11} />
                   <YAxis
-                    stroke={RECHARTS_AXIS_STROKE}
-                    tick={RECHARTS_TICK_STYLE}
-                    tickLine={{ stroke: RECHARTS_GRID_STROKE }}
+                    stroke="hsl(var(--muted-foreground))"
+                    fontSize={11}
                     tickFormatter={(v) => `₹${Math.round(Number(v)).toLocaleString("en-IN")}`}
                   />
                   <Tooltip
                     formatter={(val: unknown) => formatINR(Number(val || 0))}
-                    contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    contentStyle={{
+                      backgroundColor: "hsl(var(--card))",
+                      borderColor: "hsl(var(--border))",
+                      borderRadius: "0.75rem",
+                      fontSize: "12px",
+                    }}
                   />
                   <Line type="monotone" dataKey="income" name="Income" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3 }} />
                   <Line type="monotone" dataKey="expense" name="Expenses" stroke="#f43f5e" strokeWidth={2.5} dot={{ r: 3 }} />

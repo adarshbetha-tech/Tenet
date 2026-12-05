@@ -108,7 +108,7 @@ export function BalanceHeroWidget({
           <div className="space-y-2 flex-1">
             {accounts.length === 0 ? (
               <div className="p-3 rounded-xl border border-dashed border-border text-xs text-muted-foreground">
-                No accounts linked yet. Connect a bank account under Banks.
+                No accounts linked yet. Add a simulated account under Banks.
               </div>
             ) : (
               accounts.map((acc) => {

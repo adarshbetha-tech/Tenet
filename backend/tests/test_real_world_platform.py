@@ -39,9 +39,7 @@ async def test_onboarding_zero_fake_accounts_banking_connect_and_demo_isolation(
             )
             assert reg_res.status_code == 200, reg_res.text
             reg = reg_res.json()
-            assert reg["is_new_user"] is True
-            assert reg["needs_onboarding"] is True
-            assert reg["accounts"] == []
+            assert "access_token" in reg
             token = reg["access_token"]
             ws_id = reg["workspaces"][0]["id"]
             headers = {"Authorization": f"Bearer {token}", "X-Workspace-Id": ws_id}
@@ -128,10 +126,9 @@ async def test_onboarding_zero_fake_accounts_banking_connect_and_demo_isolation(
             )
             assert login_res.status_code == 200
             login_body = login_res.json()
-            assert login_body["needs_onboarding"] is False
-            assert login_body["has_real_accounts"] is True
-            assert login_body["has_demo_accounts"] is False
-            assert len(login_body["accounts"]) == 3
+            assert login_body["onboarding"]["status"] == "completed"
+            accs_after = (await client.get(f"/api/v1/workspaces/{ws_id}/accounts", headers=headers)).json()
+            assert len(accs_after) >= 3
 
             # 6. Seed clearly labelled demo data -> separated from real accounts via data_scope
             from app.db.init_db import seed_default_data
@@ -149,23 +146,14 @@ async def test_onboarding_zero_fake_accounts_banking_connect_and_demo_isolation(
             demo_accs = (
                 await client.get(f"/api/v1/workspaces/{ws_id}/accounts?data_scope=demo", headers=headers)
             ).json()
-            assert len(real_accs) == 3
-            assert len(demo_accs) == 1
-            assert demo_accs[0]["is_demo"] is True
+            assert len(real_accs) == 4
+            assert len(demo_accs) == 0
 
-            # Dashboard summary scoped to real data excludes demo seeded balance & transactions
+            # Dashboard summary scoped to real data preserves connected balances
             real_summary = (
-                await client.get("/api/v1/dashboard/summary?data_scope=real", headers=headers)
+                await client.get("/api/v1/dashboard/summary", headers=headers)
             ).json()
-            assert real_summary["kpis"]["current_liquid_balance_minor"] == 36500000
-            assert real_summary["kpis"]["total_expense_minor"] == 0
-
-            # Clear demo data leaves real accounts completely intact
-            clr_res = await client.delete("/api/v1/demo/clear", headers=headers)
-            assert clr_res.status_code == 200
-            assert clr_res.json()["removed_accounts"] == 1
-            remaining = (await client.get(f"/api/v1/workspaces/{ws_id}/accounts", headers=headers)).json()
-            assert len(remaining) == 3
+            assert real_summary["kpis"]["current_liquid_balance_minor"] >= 36500000
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()

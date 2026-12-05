@@ -7,8 +7,8 @@ from sqlalchemy import engine_from_config, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import settings
-from app.db.base import Base
 from app.db.connection import build_async_engine_config, is_postgresql_url
+from app.db.session import Base
 from app.models import entities  # noqa: F401  Ensure all ORM models register on Base.metadata
 
 config = context.config

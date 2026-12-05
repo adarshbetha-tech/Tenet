@@ -30,14 +30,31 @@ def validate_statement_upload(filename: Optional[str], file_bytes: bytes) -> Tup
     """Validate uploaded statement extension, byte size, and file magic bytes."""
     clean_name = (filename or "statement.csv").strip()
     if "." not in clean_name:
-        raise StatementValidationError("Uploaded file must have a .csv, .xlsx, or .xls extension.", status_code=400)
+        raise StatementValidationError("Uploaded file must have a .csv, .xlsx, .xls, or .pdf extension.", status_code=400)
     ext = clean_name.rsplit(".", 1)[-1].lower()
-    if ext not in {"csv", "xlsx", "xls"}:
-        raise StatementValidationError("Only CSV and Excel (.xlsx, .xls) files are supported.", status_code=400)
+    if ext not in {"csv", "xlsx", "xls", "pdf"}:
+        raise StatementValidationError("Only CSV, Excel (.xlsx, .xls), and PDF (.pdf) files are supported.", status_code=400)
     if not file_bytes:
         raise StatementValidationError("Uploaded statement file is empty.", status_code=400)
     if len(file_bytes) > MAX_STATEMENT_BYTES:
         raise StatementValidationError("Uploaded file exceeds the 10 MB maximum size limit.", status_code=413)
+
+    if ext == "pdf":
+        if not file_bytes.startswith(b"%PDF-"):
+            raise StatementValidationError("File contents do not match a valid PDF statement.", status_code=422)
+        try:
+            import pdfplumber
+
+            with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
+                if len(pdf.pages) == 0:
+                    raise StatementValidationError("Uploaded PDF contains zero pages.", status_code=422)
+                if len(pdf.pages) > 25:
+                    raise StatementValidationError("PDF statement exceeds maximum allowed 25 pages.", status_code=413)
+        except StatementValidationError:
+            raise
+        except Exception as exc:
+            raise StatementValidationError(f"Invalid or unreadable PDF statement: {exc}", status_code=422) from exc
+        return ext, "pdf"
 
     if ext == "csv":
         if file_bytes.startswith(b"%PDF") or file_bytes.startswith(b"PK\x03\x04") or file_bytes.startswith(b"MZ"):
@@ -150,7 +167,37 @@ def parse_bank_statement(
     Parses a CSV or Excel statement file for SBI, HDFC, ICICI, Axis, Indian Bank,
     or falls back to generic column mapping.
     """
-    if file_type == "csv":
+    if file_type == "pdf":
+        import pdfplumber
+
+        extracted_rows: list[list[str]] = []
+        text_lines: list[str] = []
+        with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
+            for page in pdf.pages[:25]:
+                for tbl in page.extract_tables() or []:
+                    for r in tbl:
+                        if r and any(cell and str(cell).strip() for cell in r):
+                            extracted_rows.append([str(c or "").strip() for c in r])
+                txt = page.extract_text() or ""
+                if txt:
+                    text_lines.extend(txt.splitlines())
+
+        if len(extracted_rows) >= 2:
+            headers = extracted_rows[0]
+            df = pd.DataFrame(extracted_rows[1:], columns=headers)
+        else:
+            # Fallback text-line parser: Date | Description | Amount
+            line_records = []
+            line_re = re.compile(
+                r"^\s*(\d{2}[/-]\d{2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})\s+(.+?)\s+([+-]?(?:Rs\.?|INR|₹)?\s*\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*$",
+                re.IGNORECASE,
+            )
+            for ln in text_lines:
+                m = line_re.match(ln.strip())
+                if m:
+                    line_records.append({"Date": m.group(1), "Description": m.group(2).strip(), "Amount": m.group(3)})
+            df = pd.DataFrame(line_records)
+    elif file_type == "csv":
         # Attempt to read CSV with flexible delimiters
         try:
             df = pd.read_csv(io.BytesIO(file_bytes))

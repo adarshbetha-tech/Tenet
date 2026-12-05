@@ -14,6 +14,7 @@ import { WorkspaceRestrictedCard } from "@/components/workspace/workspace-guard"
 import {
   ApiError,
   parentMinorApi,
+  parentRiskApi,
   type ApprovalRequestRecord,
 } from "@/lib/api";
 import { formatDate, formatINR } from "@/lib/utils";
@@ -23,6 +24,9 @@ export default function ParentApprovalsPage() {
   const [approvals, setApprovals] = React.useState<ApprovalRequestRecord[]>([]);
   const [statusFilter, setStatusFilter] = React.useState<string>("pending");
   const [notes, setNotes] = React.useState<Record<string, string>>({});
+  const [riskByReq, setRiskByReq] = React.useState<
+    Record<string, { risk_score: number; risk_level: string; explanation: string; triggered_rules: string[] }>
+  >({});
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -187,6 +191,37 @@ export default function ParentApprovalsPage() {
                   {req.parent_note && (
                     <p className="text-xs text-foreground/80">Parent note: {req.parent_note}</p>
                   )}
+                  {riskByReq[req.id] ? (
+                    <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs space-y-1">
+                      <div className="flex items-center gap-2 font-medium">
+                        <span>Risk Score: {riskByReq[req.id].risk_score}/100 ({riskByReq[req.id].risk_level})</span>
+                      </div>
+                      <p className="text-muted-foreground">{riskByReq[req.id].explanation}</p>
+                    </div>
+                  ) : (
+                    activeWorkspace && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={async () => {
+                          try {
+                            const assessment = await parentRiskApi.assessMinorRisk(
+                              activeWorkspace.id,
+                              req.minor_workspace_id,
+                              req.amount_minor,
+                              req.payee_merchant
+                            );
+                            setRiskByReq((prev) => ({ ...prev, [req.id]: assessment }));
+                          } catch {
+                            toast.error("Could not load risk explanation.");
+                          }
+                        }}
+                      >
+                        Explain Risk Score
+                      </Button>
+                    )
+                  )}
                 </div>
 
                 <p className="text-2xl font-bold font-mono tabular-nums shrink-0">
@@ -197,7 +232,7 @@ export default function ParentApprovalsPage() {
               {req.status === "pending" && (
                 <div className="pt-3 border-t border-border flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <Input
-                    placeholder="Enter optional note for minor"
+                    placeholder="Optional note to minor (e.g., Approved for school books)"
                     value={notes[req.id] || ""}
                     onChange={(e) => setNotes((prev) => ({ ...prev, [req.id]: e.target.value }))}
                     className="h-9 text-xs flex-1"

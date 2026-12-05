@@ -237,7 +237,7 @@ export default function MinorDashboardPage() {
                 <label htmlFor="mp-payee" className="text-[11px] font-medium text-muted-foreground">Merchant / Payee</label>
                 <Input
                   id="mp-payee"
-                  placeholder="Enter merchant or payee name"
+                  placeholder="e.g. Crossword Books"
                   value={payee}
                   onChange={(e) => setPayee(e.target.value)}
                   className="h-9 text-xs"
@@ -250,7 +250,7 @@ export default function MinorDashboardPage() {
                   type="number"
                   min="1"
                   step="1"
-                  placeholder="Enter amount (INR)"
+                  placeholder="e.g. 500"
                   value={amountInr}
                   onChange={(e) => setAmountInr(e.target.value)}
                   className="h-9 text-xs font-mono"
@@ -276,7 +276,7 @@ export default function MinorDashboardPage() {
                 <label htmlFor="mp-note" className="text-[11px] font-medium text-muted-foreground">Purpose Note</label>
                 <Input
                   id="mp-note"
-                  placeholder="Enter optional note"
+                  placeholder="Optional note"
                   value={purposeNote}
                   onChange={(e) => setPurposeNote(e.target.value)}
                   className="h-9 text-xs"

@@ -309,3 +309,156 @@ async def evaluate_minor_spending_policy(
         active_links_count=len(active_links),
         limits_snapshot=snapshot,
     )
+
+
+async def assess_minor_spending_risk(
+    db: AsyncSession,
+    *,
+    minor_workspace_id: str,
+    amount_minor: int,
+    payee_merchant: str,
+    vpa: Optional[str] = None,
+    description: str = "",
+    category_id: Optional[str] = None,
+    classification_confidence: Optional[float] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """
+    Combine hard parental rules with statistical/behavioral risk signals to produce an
+    explainable parental risk assessment. Hard rules always take precedence.
+    """
+    ref_now = now or datetime.now(timezone.utc)
+    policy = await evaluate_minor_spending_policy(
+        db,
+        minor_workspace_id=minor_workspace_id,
+        amount_minor=amount_minor,
+        payee_merchant=payee_merchant,
+        vpa=vpa,
+        description=description,
+        category_id=category_id,
+        now=ref_now,
+    )
+
+    lookback_90d = ref_now - timedelta(days=90)
+    last_24h = ref_now - timedelta(hours=24)
+    recent_txs = (
+        await db.execute(
+            select(Transaction).where(
+                Transaction.workspace_id == minor_workspace_id,
+                Transaction.direction == "debit",
+                Transaction.is_deleted == False,
+                Transaction.date >= lookback_90d,
+            )
+        )
+    ).scalars().all()
+
+    merchant_norm = (payee_merchant or "").strip().lower()
+    seen_merchants = {(t.payee_merchant or "").strip().lower() for t in recent_txs}
+    is_new_merchant = bool(merchant_norm and merchant_norm not in seen_merchants)
+    repeated_24h = sum(
+        1
+        for t in recent_txs
+        if (t.payee_merchant or "").strip().lower() == merchant_norm
+        and (t.date.replace(tzinfo=timezone.utc) if t.date.tzinfo is None else t.date) >= last_24h
+    )
+
+    tx_24h_count = sum(
+        1
+        for t in recent_txs
+        if (t.date.replace(tzinfo=timezone.utc) if t.date.tzinfo is None else t.date) >= last_24h
+    )
+    ist_hour = (ref_now.hour + 5) % 24  # Approximate IST hour check
+    is_odd_hour = ist_hour >= 23 or ist_hour < 5
+
+    score = 10
+    triggered_rules: list[str] = []
+    explanations: list[str] = []
+
+    if not policy.allowed:
+        score += 65
+        triggered_rules.append(policy.violation_code or "POLICY_VIOLATION")
+        explanations.append(policy.violation_message or "Blocked by configured parental policy.")
+        classification = "hard_policy_violation"
+    elif policy.requires_approval:
+        score += 45
+        triggered_rules.append("APPROVAL_THRESHOLD_EXCEEDED")
+        explanations.append(
+            f"An approval is required for this ₹{paise_to_rupees(amount_minor):,.2f} payment because it exceeds "
+            f"the configured ₹{paise_to_rupees(policy.effective_threshold_minor):,.2f} transaction limit."
+        )
+        classification = "hard_policy_violation"
+    else:
+        classification = "ordinary"
+
+    if is_new_merchant:
+        score += 15
+        triggered_rules.append("NEW_MERCHANT")
+        explanations.append("This merchant is new to the child's transaction history.")
+        if classification == "ordinary":
+            classification = "statistical_anomaly"
+
+    if repeated_24h >= 2:
+        score += 15
+        triggered_rules.append("REPEATED_MERCHANT_24H")
+        explanations.append(f"{repeated_24h} previous payments to this merchant occurred in the last 24 hours.")
+        if classification == "ordinary":
+            classification = "statistical_anomaly"
+
+    if tx_24h_count >= 5:
+        score += 10
+        triggered_rules.append("HIGH_VELOCITY_24H")
+        explanations.append(f"High spending velocity: {tx_24h_count} debit transactions in the last 24 hours.")
+
+    if is_odd_hour:
+        score += 10
+        triggered_rules.append("ODD_HOUR_ACTIVITY")
+        explanations.append("Transaction initiated during late-night hours.")
+
+    if classification_confidence is not None and classification_confidence < 0.70:
+        score += 10
+        triggered_rules.append("UNCERTAIN_MERCHANT_CLASSIFICATION")
+        explanations.append("Merchant category confidence is low; manual review is recommended.")
+        if classification == "ordinary":
+            classification = "uncertain_merchant"
+
+    risk_score = min(100, max(0, score))
+    if risk_score >= 75:
+        risk_level = "critical"
+    elif risk_score >= 50:
+        risk_level = "high"
+    elif risk_score >= 25:
+        risk_level = "medium"
+    else:
+        risk_level = "low"
+
+    if not policy.allowed:
+        recommended_action = "block_or_reject"
+    elif policy.requires_approval:
+        recommended_action = "require_parent_review"
+    elif risk_level in {"high", "critical"}:
+        recommended_action = "approve_with_caution"
+    else:
+        recommended_action = "allow"
+
+    return {
+        "risk_score": risk_score,
+        "risk_level": risk_level,
+        "classification": classification,
+        "triggered_rules": triggered_rules,
+        "explanation": " ".join(explanations) if explanations else "Transaction is within normal spending patterns and configured parental limits.",
+        "recommended_action": recommended_action,
+        "policy_decision": {
+            "allowed": policy.allowed,
+            "requires_approval": policy.requires_approval,
+            "effective_threshold_minor": policy.effective_threshold_minor,
+            "violation_code": policy.violation_code,
+        },
+        "supporting_evidence": {
+            "amount_minor": amount_minor,
+            "is_new_merchant": is_new_merchant,
+            "repeated_merchant_24h": repeated_24h,
+            "tx_24h_count": tx_24h_count,
+            "is_odd_hour": is_odd_hour,
+            "limits_snapshot": policy.limits_snapshot,
+        },
+    }

@@ -17,7 +17,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import relationship
-from app.db.base import Base
+from app.db.session import Base
 
 
 def generate_uuid() -> str:
@@ -219,7 +219,6 @@ class Account(Base):
     is_demo = Column(Boolean, default=False, nullable=False, index=True)
     integration_provider = Column(String(50), nullable=True)
     external_account_ref = Column(String(120), nullable=True)
-    last_synced_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     nickname = Column(String(100), nullable=True)
     account_holder_name = Column(String(150), nullable=True)
@@ -1066,6 +1065,262 @@ class MinorLearningProgress(Base):
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
 
+class BankConsent(Base):
+    """Persistent Account Aggregator consent and discovery session metadata."""
+
+    __tablename__ = "bank_consents"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'expired', 'revoked', 'failed')",
+            name="ck_bank_consent_status_valid",
+        ),
+        Index("ix_bank_consents_ws_status", "workspace_id", "status"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    provider_name = Column(String(120), nullable=False, default="FinSight AA Sandbox")
+    is_simulated = Column(Boolean, default=True, nullable=False)
+    bank_name = Column(String(100), nullable=False)
+    account_type = Column(String(50), nullable=False, default="savings")
+    account_holder_name = Column(String(150), nullable=True)
+    ifsc_code = Column(String(20), nullable=True)
+    nickname = Column(String(100), nullable=True)
+    consent_handle = Column(String(120), nullable=False, unique=True, index=True)
+    redirect_url = Column(String(500), nullable=True)
+    discovered_accounts = Column(JSON, nullable=True)
+    selected_account_ref = Column(String(120), nullable=True)
+    selected_account_mask = Column(String(50), nullable=True)
+    status = Column(String(24), default="pending", nullable=False, index=True)
+    error_reason = Column(String(255), nullable=True)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class SavedSimulation(Base):
+    """Persisted read-only Financial Digital Twin scenario and computed snapshot."""
+
+    __tablename__ = "saved_simulations"
+    __table_args__ = (
+        Index("ix_saved_simulations_ws_created", "workspace_id", "created_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(180), nullable=False)
+    scenario_type = Column(String(64), nullable=False, index=True)
+    horizon_days = Column(Integer, default=30, nullable=False)
+    parameters = Column(JSON, nullable=False)
+    result_snapshot = Column(JSON, nullable=False)
+    is_archived = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class Receipt(Base):
+    """Uploaded receipt metadata, bounded extraction result, and transaction link."""
+
+    __tablename__ = "receipts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('uploaded', 'analyzed', 'matched', 'confirmed', 'failed', 'deleted')",
+            name="ck_receipt_status_valid",
+        ),
+        Index("ix_receipts_ws_status", "workspace_id", "status"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    transaction_id = Column(String(36), ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True, index=True)
+    file_name = Column(String(255), nullable=False)
+    mime_type = Column(String(80), nullable=False)
+    file_size_bytes = Column(Integer, default=0, nullable=False)
+    file_sha256 = Column(String(64), nullable=False, index=True)
+    width_px = Column(Integer, nullable=True)
+    height_px = Column(Integer, nullable=True)
+    page_count = Column(Integer, nullable=True)
+    merchant_name = Column(String(200), nullable=True)
+    receipt_number = Column(String(100), nullable=True)
+    receipt_date = Column(DateTime(timezone=True), nullable=True)
+    subtotal_minor = Column(BigInteger, default=0, nullable=False)
+    tax_minor = Column(BigInteger, default=0, nullable=False)
+    discount_minor = Column(BigInteger, default=0, nullable=False)
+    total_minor = Column(BigInteger, default=0, nullable=False)
+    currency = Column(String(10), default="INR", nullable=False)
+    payment_reference = Column(String(120), nullable=True)
+    extraction_provider = Column(String(64), nullable=True)
+    extraction_confidence = Column(Float, nullable=True)
+    ai_consent_granted = Column(Boolean, default=False, nullable=False)
+    raw_extracted_summary = Column(JSON, nullable=True)
+    status = Column(String(24), default="uploaded", nullable=False, index=True)
+    error_reason = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    items = relationship("ReceiptItem", back_populates="receipt", cascade="all, delete-orphan")
+
+
+class ReceiptItem(Base):
+    """Individual line item extracted from an uploaded receipt."""
+
+    __tablename__ = "receipt_items"
+    __table_args__ = (
+        CheckConstraint("total_minor >= 0", name="ck_receipt_item_total_non_neg"),
+        Index("ix_receipt_items_receipt_line", "receipt_id", "line_index"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    receipt_id = Column(String(36), ForeignKey("receipts.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    line_index = Column(Integer, default=0, nullable=False)
+    item_name = Column(String(200), nullable=False)
+    quantity = Column(Float, default=1.0, nullable=False)
+    unit_price_minor = Column(BigInteger, default=0, nullable=False)
+    total_minor = Column(BigInteger, default=0, nullable=False)
+    suggested_category_id = Column(String(36), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    confirmed_category_id = Column(String(36), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    confidence = Column(Float, nullable=True)
+    needs_review = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    receipt = relationship("Receipt", back_populates="items")
+
+
+class TransactionCategoryAllocation(Base):
+    """Split category allocations for a single transaction without mutating ledger totals."""
+
+    __tablename__ = "transaction_category_allocations"
+    __table_args__ = (
+        CheckConstraint("amount_minor > 0", name="ck_tx_alloc_pos_amount"),
+        Index("ix_tx_alloc_ws_tx", "workspace_id", "transaction_id"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(String(36), ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False, index=True)
+    receipt_id = Column(String(36), ForeignKey("receipts.id", ondelete="SET NULL"), nullable=True, index=True)
+    category_id = Column(String(36), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True, index=True)
+    amount_minor = Column(BigInteger, nullable=False)
+    note = Column(String(255), nullable=True)
+    created_by_user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FinancialHealthSnapshot(Base):
+    """Deterministic explainable financial wellness snapshot per workspace."""
+
+    __tablename__ = "financial_health_snapshots"
+    __table_args__ = (
+        CheckConstraint("status IN ('computed', 'insufficient_data')", name="ck_health_snap_status"),
+        Index("ix_health_snap_ws_computed", "workspace_id", "computed_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    workspace_type = Column(String(24), nullable=False)
+    score = Column(Integer, nullable=True)
+    status = Column(String(24), default="computed", nullable=False)
+    data_coverage_pct = Column(Float, default=0.0, nullable=False)
+    calculation_version = Column(String(32), default="v2.0", nullable=False)
+    period_days = Column(Integer, default=30, nullable=False)
+    components = Column(JSON, nullable=False)
+    positive_factors = Column(JSON, nullable=False)
+    improvement_opportunities = Column(JSON, nullable=False)
+    supporting_evidence = Column(JSON, nullable=False)
+    computed_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ProactiveInsight(Base):
+    """Deduplicated proactive financial insight with evidence and resolution lifecycle."""
+
+    __tablename__ = "proactive_insights"
+    __table_args__ = (
+        CheckConstraint("priority IN ('low', 'medium', 'high', 'critical')", name="ck_proactive_priority"),
+        CheckConstraint("status IN ('active', 'dismissed', 'resolved', 'expired')", name="ck_proactive_status"),
+        Index("ix_proactive_ws_status", "workspace_id", "status"),
+        Index("ix_proactive_ws_dedupe", "workspace_id", "dedupe_key"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    insight_type = Column(String(64), nullable=False, index=True)
+    priority = Column(String(16), default="medium", nullable=False)
+    title = Column(String(200), nullable=False)
+    summary = Column(Text, nullable=False)
+    why_it_matters = Column(Text, nullable=False)
+    recommended_action = Column(Text, nullable=False)
+    supporting_evidence = Column(JSON, nullable=False)
+    confidence = Column(Float, default=0.85, nullable=False)
+    limitations = Column(String(255), nullable=True)
+    period_label = Column(String(64), nullable=True)
+    dedupe_key = Column(String(180), nullable=False)
+    status = Column(String(24), default="active", nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class BackgroundJobState(Base):
+    """Persistent lightweight scheduler state with single-instance lock & retry limits."""
+
+    __tablename__ = "background_job_states"
+    __table_args__ = (
+        CheckConstraint("status IN ('idle', 'running', 'completed', 'failed')", name="ck_bg_job_status"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    job_name = Column(String(100), nullable=False, unique=True, index=True)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=True, index=True)
+    status = Column(String(24), default="idle", nullable=False)
+    lock_owner = Column(String(120), nullable=True)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    retry_count = Column(Integer, default=0, nullable=False)
+    max_retries = Column(Integer, default=3, nullable=False)
+    last_error = Column(String(500), nullable=True)
+    last_run_at = Column(DateTime(timezone=True), nullable=True)
+    next_run_at = Column(DateTime(timezone=True), nullable=True)
+    last_duration_ms = Column(Integer, nullable=True)
+    metadata_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class NotificationPreference(Base):
+    """Per-user, per-workspace notification and proactive insight preferences."""
+
+    __tablename__ = "notification_preferences"
+    __table_args__ = (
+        UniqueConstraint("user_id", "workspace_id", name="uq_notif_pref_user_ws"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    in_app_enabled = Column(Boolean, default=True, nullable=False)
+    proactive_daily_enabled = Column(Boolean, default=True, nullable=False)
+    proactive_weekly_enabled = Column(Boolean, default=True, nullable=False)
+    bill_reminders_enabled = Column(Boolean, default=True, nullable=False)
+    parent_alerts_enabled = Column(Boolean, default=True, nullable=False)
+    business_alerts_enabled = Column(Boolean, default=True, nullable=False)
+    timezone_name = Column(String(64), default="Asia/Kolkata", nullable=False)
+    quiet_hours_start = Column(Integer, nullable=True)
+    quiet_hours_end = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
 class FamilySharedExpense(Base):
     __tablename__ = "family_shared_expenses"
     __table_args__ = (
@@ -1103,9 +1358,7 @@ class FamilyContribution(Base):
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
-    shared_expense_id = Column(
-        String(36), ForeignKey("family_shared_expenses.id", ondelete="CASCADE"), nullable=True, index=True
-    )
+    shared_expense_id = Column(String(36), ForeignKey("family_shared_expenses.id", ondelete="CASCADE"), nullable=True, index=True)
     member_user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     member_name = Column(String(150), nullable=False)
     member_role = Column(String(40), default="member", nullable=False)
@@ -1118,39 +1371,3 @@ class FamilyContribution(Base):
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
     shared_expense = relationship("FamilySharedExpense", back_populates="contributions")
-
-
-class BankConsent(Base):
-    """Persistent Account Aggregator consent and discovery session metadata."""
-
-    __tablename__ = "bank_consents"
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending', 'approved', 'rejected', 'expired', 'revoked', 'failed')",
-            name="ck_bank_consent_status_valid",
-        ),
-        Index("ix_bank_consents_ws_status", "workspace_id", "status"),
-    )
-
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True)
-    provider_name = Column(String(120), nullable=False, default="FinSight AA Sandbox")
-    is_simulated = Column(Boolean, default=True, nullable=False)
-    bank_name = Column(String(100), nullable=False)
-    account_type = Column(String(50), nullable=False, default="savings")
-    account_holder_name = Column(String(150), nullable=True)
-    ifsc_code = Column(String(20), nullable=True)
-    nickname = Column(String(100), nullable=True)
-    consent_handle = Column(String(120), nullable=False, unique=True, index=True)
-    redirect_url = Column(String(500), nullable=True)
-    discovered_accounts = Column(JSON, nullable=True)
-    selected_account_ref = Column(String(120), nullable=True)
-    selected_account_mask = Column(String(50), nullable=True)
-    status = Column(String(24), default="pending", nullable=False, index=True)
-    error_reason = Column(String(255), nullable=True)
-    last_synced_at = Column(DateTime(timezone=True), nullable=True)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
-    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

@@ -20,18 +20,9 @@ async def generate_workspace_recommendations(
     workspace_id: str,
     *,
     reference_now: Optional[datetime] = None,
-    ownership_type: Optional[str] = None,
-    data_scope: Optional[str] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
-    analytics = await compute_workspace_analytics(
-        db,
-        workspace_id,
-        period="monthly",
-        reference_now=now,
-        ownership_type=ownership_type,
-        data_scope=data_scope,
-    )
+    analytics = await compute_workspace_analytics(db, workspace_id, period="monthly", reference_now=now)
     budget_eval = await evaluate_workspace_budgets(db, workspace_id, reference_now=now)
     adaptive_suggestions = await compute_adaptive_budget_suggestions(db, workspace_id, reference_now=now)
     goals = await list_workspace_goals(db, workspace_id, reference_now=now)
@@ -70,12 +61,6 @@ async def generate_workspace_recommendations(
                     ),
                     "potential_savings_minor": save_target_minor,
                     "potential_savings": paise_to_rupees(save_target_minor),
-                    "evidence": {
-                        "category_spend_minor": amt_minor,
-                        "category_share_pct": pct,
-                        "transaction_count": cat["transaction_count"],
-                        "potential_savings_minor": save_target_minor,
-                    },
                     "rationale": f"Computed from {cat['transaction_count']} settled debit transaction(s) in {cat_name}.",
                     "action_label": f"Review {cat_name}",
                 }
@@ -154,7 +139,7 @@ async def generate_workspace_recommendations(
                 }
             )
 
-    # 5. Forecast low-balance warning & predictive monthly expenditure
+    # 5. Forecast low-balance warning
     if forecast.get("status") == "ok" and forecast["shortage_warning"]["has_shortage"]:
         sw = forecast["shortage_warning"]
         recommendations.append(
@@ -168,72 +153,12 @@ async def generate_workspace_recommendations(
                     f"(estimated deficit: ₹{sw['shortfall_amount']:,.2f})."
                 ),
                 "shortfall_amount_minor": sw["shortfall_amount_minor"],
-                "evidence": {
-                    "threshold_minor": sw.get("threshold_minor"),
-                    "shortage_date": sw.get("shortage_date"),
-                    "shortfall_amount_minor": sw["shortfall_amount_minor"],
-                    "month_end_balance_minor": forecast.get("month_end_balance_minor"),
-                },
                 "rationale": "Computed from EWMA/rolling discretionary burn plus scheduled recurring debits.",
                 "action_label": "View Forecast",
             }
         )
 
-    # 6. Month-over-month spending increase alert
-    mom = analytics.get("month_over_month") or {}
-    exp_change_pct = mom.get("expense_change_pct")
-    if exp_change_pct is not None and exp_change_pct >= 15.0 and mom.get("current_month_expense_minor", 0) > 0:
-        cur_m_exp = int(mom["current_month_expense_minor"])
-        prev_m_exp = int(mom["previous_month_expense_minor"])
-        recommendations.append(
-            {
-                "id": "rec_mom_spend_increase",
-                "type": "spending_increase",
-                "severity": "warning" if exp_change_pct < 35.0 else "high",
-                "title": f"Monthly spending is up {exp_change_pct}% vs last month",
-                "description": (
-                    f"{mom.get('current_month')} spending reached ₹{paise_to_rupees(cur_m_exp):,.2f} compared to "
-                    f"₹{paise_to_rupees(prev_m_exp):,.2f} in {mom.get('previous_month')} "
-                    f"(+₹{paise_to_rupees(cur_m_exp - prev_m_exp):,.2f})."
-                ),
-                "evidence": {
-                    "current_month": mom.get("current_month"),
-                    "previous_month": mom.get("previous_month"),
-                    "current_month_expense_minor": cur_m_exp,
-                    "previous_month_expense_minor": prev_m_exp,
-                    "expense_change_pct": exp_change_pct,
-                },
-                "rationale": "Exact month-over-month comparison across settled debit transactions.",
-                "action_label": "Analyze Spending",
-            }
-        )
-
-    # 7. Recurring payments insight
-    rec_split = analytics.get("recurring_vs_discretionary") or {}
-    rec_patterns = rec_split.get("recurring_patterns") or []
-    rec_minor = int(rec_split.get("recurring_expense_minor") or 0)
-    if rec_patterns and rec_minor > 0:
-        recommendations.append(
-            {
-                "id": "rec_recurring_commitments",
-                "type": "recurring_payments",
-                "severity": "info",
-                "title": f"{len(rec_patterns)} recurring payment(s) identified",
-                "description": (
-                    f"Fixed recurring obligations total ₹{paise_to_rupees(rec_minor):,.2f} "
-                    f"({rec_split.get('recurring_pct', 0)}% of period expenses)."
-                ),
-                "evidence": {
-                    "recurring_count": len(rec_patterns),
-                    "recurring_expense_minor": rec_minor,
-                    "recurring_pct": rec_split.get("recurring_pct", 0),
-                },
-                "rationale": "Detected via periodicity clustering across historical payee amounts and intervals.",
-                "action_label": "View Subscriptions",
-            }
-        )
-
-    # 8. Emergency fund target suggestion (requires explicit user confirmation before creating a goal)
+    # 6. Emergency fund target suggestion (requires explicit user confirmation before creating a goal)
     monthly_exp_minor = int(analytics.get("monthly_expenditure_minor") or total_exp_minor or 0)
     has_emergency = any("emergency" in (g.get("name") or "").lower() for g in goals)
     if monthly_exp_minor > 0 and not has_emergency:
@@ -263,7 +188,7 @@ async def generate_workspace_recommendations(
             }
         )
 
-    # 9. Recurring subscription savings opportunity
+    # 7. Recurring subscription savings opportunity
     recurring_items = analytics.get("recurring_detected") or []
     subs = [r for r in recurring_items if r.get("recurring_type") == "subscription" and float(r.get("amount", 0)) > 0]
     if subs:
@@ -318,18 +243,9 @@ async def compute_financial_health_score(
     workspace_id: str,
     *,
     reference_now: Optional[datetime] = None,
-    ownership_type: Optional[str] = None,
-    data_scope: Optional[str] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
-    analytics = await compute_workspace_analytics(
-        db,
-        workspace_id,
-        period="monthly",
-        reference_now=now,
-        ownership_type=ownership_type,
-        data_scope=data_scope,
-    )
+    analytics = await compute_workspace_analytics(db, workspace_id, period="monthly", reference_now=now)
     budget_eval = await evaluate_workspace_budgets(db, workspace_id, reference_now=now)
     goals = await list_workspace_goals(db, workspace_id, reference_now=now)
 

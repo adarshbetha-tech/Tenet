@@ -28,14 +28,13 @@ from app.models.entities import (
     RawIngest,
     Transaction,
     Workspace,
-    User,
 )
 from app.services.anomaly.service import evaluate_and_record_transaction_anomaly
 from app.services.categorization.service import (
     classify_with_context,
     load_workspace_categorization_context,
 )
-from app.services.parent_minor_policy import evaluate_minor_spending_policy
+from app.services.parent_minor_policy import assess_minor_spending_risk, evaluate_minor_spending_policy
 from app.services.realtime.notification_service import (
     broadcast_queued_notifications,
     queue_workspace_role_notifications,
@@ -82,17 +81,16 @@ def serialize_account(acc: Account) -> dict[str, Any]:
         "bank_name": acc.bank_name,
         "account_number_mask": acc.account_number_mask,
         "account_type": acc.account_type,
-        "ownership_type": getattr(acc, "ownership_type", "personal") or "personal",
+        "ownership_type": getattr(acc, "ownership_type", "personal"),
         "available_balance_minor": acc.available_balance_minor,
         "posted_balance_minor": acc.posted_balance_minor,
         "balance": paise_to_rupees(acc.posted_balance_minor),
         "available_balance": paise_to_rupees(acc.available_balance_minor),
         "currency": acc.currency,
         "is_simulated": acc.is_simulated,
-        "is_demo": bool(getattr(acc, "is_demo", False)),
+        "is_demo": getattr(acc, "is_demo", False),
         "integration_provider": getattr(acc, "integration_provider", None),
         "external_account_ref": getattr(acc, "external_account_ref", None),
-        "last_synced_at": acc.last_synced_at.isoformat() if getattr(acc, "last_synced_at", None) else None,
         "is_active": acc.is_active,
         "nickname": getattr(acc, "nickname", None),
         "account_holder_name": getattr(acc, "account_holder_name", None),
@@ -400,44 +398,35 @@ async def _apply_atomic_balance_delta(
 async def create_account_with_opening_ledger(
     db: AsyncSession,
     *,
-    workspace: Optional[Workspace] = None,
-    workspace_id: Optional[str] = None,
-    currency: Optional[str] = None,
+    workspace: Workspace,
     user_id: str,
     account_name: str,
     bank_name: str,
     account_number_mask: str,
     account_type: str,
     initial_balance_minor: int,
-    ownership_type: str = "personal",
-    is_demo: bool = False,
-    is_simulated: bool = True,
-    integration_provider: Optional[str] = "manual",
-    external_account_ref: Optional[str] = None,
-    mark_onboarding_complete: bool = False,
     nickname: Optional[str] = None,
     account_holder_name: Optional[str] = None,
     ifsc_code: Optional[str] = None,
     connection_source: str = "manual",
     connection_status: str = "connected",
     provider_account_ref: Optional[str] = None,
+    ownership_type: str = "personal",
+    is_demo: bool = False,
+    integration_provider: Optional[str] = None,
+    external_account_ref: Optional[str] = None,
     idempotency_key: Optional[str] = None,
 ) -> tuple[int, dict[str, Any], bool]:
     # Capture immutable primitives before _run_atomic may rollback expired session state
-    ws_id = workspace_id or (workspace.id if workspace is not None else "")
-    ws_currency = currency or (workspace.currency if workspace is not None else "INR")
+    ws_id = workspace.id
+    ws_currency = workspace.currency
 
     payload = {
         "account_name": account_name.strip(),
         "bank_name": bank_name.strip(),
         "account_number_mask": account_number_mask.strip(),
         "account_type": account_type.strip(),
-        "ownership_type": (ownership_type or "personal").strip().lower(),
         "initial_balance_minor": int(initial_balance_minor),
-        "is_demo": bool(is_demo),
-        "is_simulated": bool(is_simulated),
-        "integration_provider": integration_provider,
-        "external_account_ref": external_account_ref,
     }
     req_hash = canonical_request_hash(payload) if idempotency_key else None
 
@@ -451,15 +440,14 @@ async def create_account_with_opening_ledger(
             bank_name=payload["bank_name"],
             account_number_mask=payload["account_number_mask"],
             account_type=payload["account_type"],
-            ownership_type=payload["ownership_type"],
+            ownership_type=(ownership_type or "personal").strip().lower(),
             available_balance_minor=payload["initial_balance_minor"],
             posted_balance_minor=payload["initial_balance_minor"],
             currency=ws_currency,
-            is_simulated=payload["is_simulated"],
-            is_demo=payload["is_demo"],
-            integration_provider=payload["integration_provider"],
-            external_account_ref=payload["external_account_ref"],
-            last_synced_at=now if payload["integration_provider"] else None,
+            is_simulated=True,
+            is_demo=bool(is_demo),
+            integration_provider=integration_provider,
+            external_account_ref=external_account_ref,
             is_active=True,
             nickname=nickname.strip() if nickname and nickname.strip() else None,
             account_holder_name=account_holder_name.strip() if account_holder_name and account_holder_name.strip() else None,
@@ -499,19 +487,11 @@ async def create_account_with_opening_ledger(
                     "account_name": acc.account_name,
                     "bank_name": acc.bank_name,
                     "account_type": acc.account_type,
-                    "ownership_type": acc.ownership_type,
-                    "is_demo": acc.is_demo,
                     "initial_balance_minor": payload["initial_balance_minor"],
                     "currency": acc.currency,
                 },
             )
         )
-        if mark_onboarding_complete:
-            await db.execute(
-                update(User)
-                .where(User.id == user_id, User.onboarding_completed_at.is_(None))
-                .values(onboarding_completed_at=now)
-            )
         return 201, serialize_account(acc)
 
     return await _run_atomic(
@@ -2460,6 +2440,18 @@ async def submit_minor_payment(
         db.add(approval_req)
         await db.flush()
 
+        risk_assessment = await assess_minor_spending_risk(
+            db,
+            minor_workspace_id=ws_id,
+            amount_minor=amount_minor,
+            payee_merchant=clean_merchant,
+            vpa=vpa,
+            description=description or purpose_note or "",
+            category_id=resolved_cat_id,
+            classification_confidence=cat_res.get("confidence"),
+            now=now,
+        )
+
         if _pref_enabled(controlling, "on_approval_needed"):
             ws_events.extend(
                 await queue_workspace_role_notifications(
@@ -2470,7 +2462,9 @@ async def submit_minor_payment(
                     title="Payment Approval Required",
                     message=(
                         f"Minor requested ₹{paise_to_rupees(amount_minor):,.2f} for {clean_merchant} "
-                        f"(threshold ₹{paise_to_rupees(policy.effective_threshold_minor):,.2f})."
+                        f"(threshold ₹{paise_to_rupees(policy.effective_threshold_minor):,.2f}). "
+                        f"Risk: {risk_assessment['risk_level']} ({risk_assessment['risk_score']}/100) — "
+                        f"{risk_assessment['explanation']}"
                     ),
                     severity="warning",
                     action_url=f"/parent?approval_id={req_id}",
@@ -2518,6 +2512,7 @@ async def submit_minor_payment(
             "transaction": serialize_transaction(tx),
             "ledger_entry": serialize_ledger_entry(hold_entry),
             "approval_request": serialize_approval_request(approval_req),
+            "risk_assessment": risk_assessment,
             "account": {
                 "id": acc_id_val,
                 "available_balance_minor": new_avail,

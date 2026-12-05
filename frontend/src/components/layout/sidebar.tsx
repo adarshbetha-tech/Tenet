@@ -13,11 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { useAuth } from "@/components/providers/auth-provider";
-import {
-  WORKSPACE_META,
-  WORKSPACE_NAV_ITEMS,
-  getPrimaryHeaderNavItems,
-} from "@/lib/navigation";
+import { WORKSPACE_META, WORKSPACE_NAV_ITEMS } from "@/lib/navigation";
 import {
   Sheet,
   SheetContent,
@@ -38,22 +34,17 @@ function SidebarInner({
   collapsed,
   onToggleCollapse,
   onNavigate,
-  deduplicateTopNav = false,
 }: {
   collapsed: boolean;
   onToggleCollapse?: () => void;
   onNavigate?: () => void;
-  deduplicateTopNav?: boolean;
 }) {
   const pathname = usePathname();
   const { user, activeWorkspace } = useAuth();
 
   const wsType = activeWorkspace?.workspace_type || "personal";
   const wsMeta = WORKSPACE_META[wsType];
-  const headerHrefs = new Set(getPrimaryHeaderNavItems(wsType).map((i) => i.href));
-  const navItems = deduplicateTopNav
-    ? WORKSPACE_NAV_ITEMS[wsType].filter((item) => !headerHrefs.has(item.href))
-    : WORKSPACE_NAV_ITEMS[wsType];
+  const navItems = WORKSPACE_NAV_ITEMS[wsType];
 
   const commonItems = [
     { label: "Security", href: "/security", icon: ShieldCheck },
@@ -64,25 +55,30 @@ function SidebarInner({
   return (
     <div className="h-full flex flex-col justify-between select-none">
       <div className="flex-1 overflow-y-auto no-scrollbar">
-        <div className="h-16 border-b border-border/80 px-4 flex items-center justify-between shrink-0">
+        <div className="h-16 border-b border-border px-4 flex items-center justify-between">
           {!collapsed ? (
             <Link
               href={wsMeta.defaultRoute}
               onClick={onNavigate}
-              className="flex items-center space-x-2.5 min-w-0 hover:opacity-90 transition-opacity"
+              className="flex items-center space-x-2.5 min-w-0"
             >
-              <BrandLogo size="md" />
-              <span className="font-brand font-bold text-lg tracking-tight text-foreground truncate">
-                FinSight
-              </span>
+              <BrandLogo size="sm" />
+              <div className="truncate">
+                <span className="font-brand font-bold text-lg tracking-tight text-foreground block leading-tight">
+                  FinSight
+                </span>
+                <span className="block text-[10px] text-muted-foreground font-mono truncate">
+                  {wsMeta.shortLabel.toUpperCase()} WORKSPACE
+                </span>
+              </div>
             </Link>
           ) : (
             <Link
               href={wsMeta.defaultRoute}
               onClick={onNavigate}
-              className="mx-auto flex items-center justify-center hover:opacity-90 transition-opacity"
+              className="mx-auto flex items-center justify-center"
             >
-              <BrandLogo size="md" />
+              <BrandLogo size="sm" />
             </Link>
           )}
 
@@ -194,7 +190,6 @@ export function Sidebar({
         >
           <SidebarInner
             collapsed={collapsed}
-            deduplicateTopNav
             onToggleCollapse={() => setCollapsed((prev) => !prev)}
           />
         </aside>

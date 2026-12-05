@@ -11,8 +11,8 @@ import {
   Receipt,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Tag,
-  Upload,
   Utensils,
   Zap,
 } from "lucide-react";
@@ -101,6 +101,7 @@ export function RecentTransactionsWidget({
   const [typeFilter, setTypeFilter] = React.useState<"all" | "debit" | "credit" | "review">("all");
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [taggingTxId, setTaggingTxId] = React.useState<string | null>(null);
+  const [seeding, setSeeding] = React.useState(false);
 
   const filtered = React.useMemo(() => {
     return transactions.filter((tx) => {
@@ -125,6 +126,23 @@ export function RecentTransactionsWidget({
       await onReload();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Could not update category");
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    if (!workspaceId) return;
+    setSeeding(true);
+    try {
+      await apiRequest("/api/proxy/demo/seed", {
+        method: "POST",
+        workspaceId,
+      });
+      toast.success("Synthetic 6-month INR dataset loaded");
+      await onReload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Could not load demo dataset");
+    } finally {
+      setSeeding(false);
     }
   };
 
@@ -190,16 +208,20 @@ export function RecentTransactionsWidget({
             <div className="space-y-1">
               <p className="text-xs font-semibold">No transactions yet</p>
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Import a bank statement or link an account to populate your ledger.
+                Load sample transactions or open your ledger to get started.
               </p>
             </div>
             <div className="flex flex-col gap-2">
-              <Link href="/import" className="block">
-                <Button type="button" size="sm" className="w-full gap-1.5 text-xs">
-                  <Upload className="h-3.5 w-3.5" />
-                  Import Bank Statement
-                </Button>
-              </Link>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleSeedDemo()}
+                disabled={seeding}
+                className="gap-1.5 text-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {seeding ? "Loading..." : "Load Sample Transactions"}
+              </Button>
               <Link href="/transactions" className="text-[11px] text-primary hover:underline">
                 Go to Transactions Ledger &rarr;
               </Link>

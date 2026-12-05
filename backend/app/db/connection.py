@@ -18,17 +18,11 @@ def is_postgresql_url(raw_url: str) -> bool:
 def _resolve_ca_bundle(custom_cert: str | None = None) -> str:
     candidate = (custom_cert or settings.DB_SSL_ROOT_CERT or "").strip()
     if candidate:
-        # Normalize Windows-style relative separators so shared .env files work on macOS/Linux/Windows.
-        has_windows_drive = len(candidate) >= 2 and candidate[1] == ":" and candidate[0].isalpha()
-        normalized = candidate if has_windows_drive else candidate.replace("\\", "/")
-        p = Path(normalized).expanduser()
+        p = Path(candidate)
         if not p.is_absolute():
             p = Path(__file__).resolve().parents[2] / p
         if not p.exists():
-            raise FileNotFoundError(
-                f"Configured DB_SSL_ROOT_CERT does not exist: {candidate} (resolved to {p}). "
-                "Download prod-ca-2021.crt from Supabase Dashboard -> Project Settings -> Database -> SSL Configuration."
-            )
+            raise FileNotFoundError(f"Configured DB_SSL_ROOT_CERT does not exist: {candidate}")
         return str(p)
     return certifi.where()
 

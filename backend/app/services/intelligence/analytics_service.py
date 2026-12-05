@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.money import paise_to_rupees
-from app.models.entities import Account, Category, RawIngest, Transaction
+from app.models.entities import Account, Category, RawIngest, Transaction, TransactionCategoryAllocation
 from app.services.anomaly.detector import anomaly_detector
 from app.services.recurring.detector import recurring_detector
 
@@ -29,54 +29,24 @@ def shift_month_start(year: int, month: int, delta_months: int) -> datetime:
     return datetime(new_year, new_month, 1, tzinfo=timezone.utc)
 
 
-async def _resolve_scoped_accounts(
-    db: AsyncSession,
-    workspace_id: str,
-    *,
-    ownership_type: Optional[str] = None,
-    data_scope: Optional[str] = None,
-) -> list[Account]:
-    stmt = select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True)
-    if ownership_type and ownership_type != "all":
-        stmt = stmt.where(Account.ownership_type == ownership_type)
-    if data_scope == "real":
-        stmt = stmt.where(Account.is_demo == False)
-    elif data_scope == "demo":
-        stmt = stmt.where(Account.is_demo == True)
-    return list((await db.execute(stmt)).scalars().all())
-
-
 async def load_settled_workspace_transactions(
     db: AsyncSession,
     workspace_id: str,
     *,
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
-    ownership_type: Optional[str] = None,
-    data_scope: Optional[str] = None,
 ) -> tuple[list[Transaction], dict[str, Category], dict[str, bool]]:
     """
     Load active, settled, non-reversed, non-transfer transactions for analytics/budgets/forecasting.
     Respects historical import semantics (`raw_ingests.apply_to_balance = False` rows contribute
     to spending/income history without modifying current account balances).
     """
-    scoped_account_ids: Optional[list[str]] = None
-    if (ownership_type and ownership_type != "all") or (data_scope and data_scope != "all"):
-        scoped_accs = await _resolve_scoped_accounts(
-            db, workspace_id, ownership_type=ownership_type, data_scope=data_scope
-        )
-        scoped_account_ids = [a.id for a in scoped_accs]
-        if not scoped_account_ids:
-            return [], {}, {}
-
     stmt = select(Transaction).where(
         Transaction.workspace_id == workspace_id,
         Transaction.is_deleted == False,
         Transaction.status.in_(list(VALID_SETTLED_STATUSES)),
         Transaction.source.notin_(list(VALID_EXCLUDED_SOURCES)),
     )
-    if scoped_account_ids is not None:
-        stmt = stmt.where(Transaction.account_id.in_(scoped_account_ids))
     if start_date is not None:
         stmt = stmt.where(Transaction.date >= as_utc(start_date))
     if end_date is not None:
@@ -327,16 +297,12 @@ async def compute_workspace_analytics(
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
     reference_now: Optional[datetime] = None,
-    ownership_type: Optional[str] = None,
-    data_scope: Optional[str] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
     start_dt, end_dt, period_days, norm_period = _period_bounds(period, now, start_date, end_date)
 
     # Load full settled history (needed for MoM & recurring detection)
-    all_txs, cat_map, ingest_apply_map = await load_settled_workspace_transactions(
-        db, workspace_id, ownership_type=ownership_type, data_scope=data_scope
-    )
+    all_txs, cat_map, ingest_apply_map = await load_settled_workspace_transactions(db, workspace_id)
     period_txs = [t for t in all_txs if start_dt <= as_utc(t.date) <= end_dt]
 
     total_income_minor = sum(int(t.amount_minor) for t in period_txs if t.direction == "credit")
@@ -380,16 +346,36 @@ async def compute_workspace_analytics(
         round((inc_delta_minor / prev_month_inc_minor) * 100.0, 1) if prev_month_inc_minor > 0 else None
     )
 
-    # Category-wise & merchant-wise expenditure
+    # Category-wise & merchant-wise expenditure (respecting split TransactionCategoryAllocation without double-counting)
     cat_totals_minor: dict[Optional[str], int] = defaultdict(int)
     cat_counts: dict[Optional[str], int] = defaultdict(int)
     merchant_totals_minor: dict[str, int] = defaultdict(int)
 
+    debit_ids = [t.id for t in period_txs if t.direction == "debit"]
+    allocs_by_tx: dict[str, list[TransactionCategoryAllocation]] = defaultdict(list)
+    if debit_ids:
+        alloc_rows = (
+            await db.execute(
+                select(TransactionCategoryAllocation).where(
+                    TransactionCategoryAllocation.workspace_id == workspace_id,
+                    TransactionCategoryAllocation.transaction_id.in_(debit_ids),
+                )
+            )
+        ).scalars().all()
+        for a in alloc_rows:
+            allocs_by_tx[a.transaction_id].append(a)
+
     for t in period_txs:
         if t.direction != "debit":
             continue
-        cat_totals_minor[t.category_id] += int(t.amount_minor)
-        cat_counts[t.category_id] += 1
+        tx_allocs = allocs_by_tx.get(t.id)
+        if tx_allocs:
+            for a in tx_allocs:
+                cat_totals_minor[a.category_id] += int(a.amount_minor)
+                cat_counts[a.category_id] += 1
+        else:
+            cat_totals_minor[t.category_id] += int(t.amount_minor)
+            cat_counts[t.category_id] += 1
         merchant_totals_minor[t.payee_merchant or "Unknown Merchant"] += int(t.amount_minor)
 
     category_breakdown = []
@@ -453,20 +439,9 @@ async def compute_workspace_analytics(
         if t.raw_ingest_id and ingest_apply_map.get(t.raw_ingest_id) is False
     )
 
-    all_accounts = (
+    accounts = (
         await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
     ).scalars().all()
-    accounts = [
-        a
-        for a in all_accounts
-        if (not ownership_type or ownership_type == "all" or getattr(a, "ownership_type", "personal") == ownership_type)
-        and (
-            not data_scope
-            or data_scope == "all"
-            or (data_scope == "real" and not getattr(a, "is_demo", False))
-            or (data_scope == "demo" and bool(getattr(a, "is_demo", False)))
-        )
-    ]
     liquid_balance_minor = sum(int(a.posted_balance_minor) for a in accounts)
 
     line_series = _build_line_series(

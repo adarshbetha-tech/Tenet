@@ -124,7 +124,7 @@ async def seed_default_data(db: AsyncSession) -> None:
 
     acc_res = await db.execute(select(Account).where(Account.workspace_id == personal_ws.id))
     if not acc_res.scalars().first():
-        initial_minor = rupees_to_paise(24500)  # ₹24,500.00 = 2,450,000 paise
+        initial_minor = rupees_to_paise(145820)  # ₹1,45,820.00 = 14,582,000 paise
         db.add(
             Account(
                 workspace_id=personal_ws.id,

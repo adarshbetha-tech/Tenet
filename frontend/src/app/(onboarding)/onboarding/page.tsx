@@ -1,636 +1,300 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowRight, LogOut } from "lucide-react";
 import { toast } from "sonner";
-import {
-  ArrowRight,
-  Building2,
-  CheckCircle2,
-  FileSpreadsheet,
-  Landmark,
-  Loader2,
-  Plus,
-  RefreshCw,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { OnboardingStepper } from "@/components/onboarding/onboarding-stepper";
+import {
+  resolveBackendWorkspaceType,
+  WorkspaceSelectionCards,
+  type ParentalRoleChoice,
+  type PrimaryWorkspaceTrack,
+} from "@/components/onboarding/workspace-selection-cards";
+import { WorkspaceProfileStep } from "@/components/onboarding/workspace-profile-step";
+import { BankSelectionStep } from "@/components/onboarding/bank-selection-step";
+import { BankLinkOrUploadStep } from "@/components/onboarding/bank-link-or-upload-step";
+import { AnalyzeSummaryStep } from "@/components/onboarding/analyze-summary-step";
 import { useAuth } from "@/components/providers/auth-provider";
-import {
-  ApiError,
-  bankingApi,
-  type AccountOwnershipType,
-  type BankingInstitution,
-} from "@/lib/api";
-import {
-  ACCOUNT_TYPE_OPTIONS,
-  OWNERSHIP_OPTIONS,
-  formatAccountTypeLabel,
-  getOwnershipMeta,
-} from "@/lib/account-types";
-import { formatINR } from "@/lib/utils";
+import { authApi, type WorkspaceSummary, type WorkspaceType } from "@/lib/api";
 
-interface DraftAccount {
-  localId: string;
-  account_name: string;
-  bank_name: string;
-  account_number_mask: string;
-  account_type: string;
-  ownership_type: AccountOwnershipType;
-  initial_balance_minor: number;
-  integration_provider: string;
-  external_account_ref?: string;
-}
-
-export default function OnboardingPage() {
+function OnboardingWizardContent() {
   const router = useRouter();
-  const { status, user, activeWorkspace, workspaces, refreshSession } = useAuth();
+  const searchParams = useSearchParams();
+  const { status, user, workspaces, refreshSession, switchWorkspace, logout } = useAuth();
 
-  const [institutions, setInstitutions] = React.useState<BankingInstitution[]>([]);
-  const [selectedCode, setSelectedCode] = React.useState("HDFC");
-  const [customBankName, setCustomBankName] = React.useState("");
-  const [accountHint, setAccountHint] = React.useState("");
-  const [accountLabel, setAccountLabel] = React.useState("");
-  const [accountType, setAccountType] = React.useState("savings");
-  const [ownershipType, setOwnershipType] = React.useState<AccountOwnershipType>("personal");
-  const [openingBalanceInr, setOpeningBalanceInr] = React.useState("");
-  const [stagedAccounts, setStagedAccounts] = React.useState<DraftAccount[]>([]);
+  const paramTrack = searchParams.get("track") as PrimaryWorkspaceTrack | null;
+  const paramRole = searchParams.get("role") as ParentalRoleChoice | null;
+  const paramMode = searchParams.get("mode");
+  const paramWsId = searchParams.get("wsId");
 
-  const [discovering, setDiscovering] = React.useState(false);
-  const [connecting, setConnecting] = React.useState(false);
-
-  const targetWorkspace =
-    activeWorkspace ||
-    workspaces.find((w) => w.workspace_type === "personal") ||
-    workspaces[0] ||
-    null;
+  const [step, setStep] = React.useState<number>(2);
+  const [selectedTrack, setSelectedTrack] = React.useState<PrimaryWorkspaceTrack>(
+    paramTrack && ["personal", "parental", "business"].includes(paramTrack) ? paramTrack : "personal"
+  );
+  const [parentalRole, setParentalRole] = React.useState<ParentalRoleChoice>(
+    paramRole === "minor" ? "minor" : "parent"
+  );
+  const [currentWorkspace, setCurrentWorkspace] = React.useState<WorkspaceSummary | null>(null);
+  const [selectedBank, setSelectedBank] = React.useState<{
+    bankName: string;
+    accountType: string;
+    ifscPrefix?: string;
+  }>({ bankName: "HDFC Bank", accountType: "savings", ifscPrefix: "HDFC" });
+  const [hydrated, setHydrated] = React.useState(false);
 
   React.useEffect(() => {
     if (status === "unauthenticated") {
       router.replace("/login?next=/onboarding&reason=auth_required");
-      return;
-    }
-    if (status === "authenticated") {
-      void bankingApi
-        .getInstitutions()
-        .then((res) => {
-          setInstitutions(res.institutions || []);
-        })
-        .catch(() => {
-          setInstitutions([]);
-        });
     }
   }, [status, router]);
 
-  const selectedInstitution = React.useMemo(
-    () => institutions.find((i) => i.code === selectedCode) || null,
-    [institutions, selectedCode]
-  );
+  React.useEffect(() => {
+    if (status !== "authenticated" || hydrated) return;
 
-  const resolvedBankName =
-    selectedCode === "OTHER"
-      ? customBankName.trim() || "Partner Bank"
-      : selectedInstitution?.name || "HDFC Bank";
+    let active = true;
+    authApi
+      .getOnboarding()
+      .then((res) => {
+        if (!active) return;
+        const meta = (res.onboarding_metadata || {}) as Record<string, unknown>;
+        const targetWs =
+          (paramWsId && res.workspaces.find((w) => w.id === paramWsId)) ||
+          (typeof meta.active_onboarding_workspace_id === "string"
+            ? res.workspaces.find((w) => w.id === meta.active_onboarding_workspace_id)
+            : null) ||
+          null;
 
-  const parseRupeesToPaise = (raw: string): number => {
-    const val = Number.parseFloat(raw || "0");
-    if (!Number.isFinite(val) || val < 0) return 0;
-    return Math.round(val * 100);
-  };
+        if (paramMode === "new") {
+          setStep(2);
+          setHydrated(true);
+          return;
+        }
 
-  const handleFetchFromIntegration = async () => {
-    if (selectedCode === "OTHER") {
-      toast.info("Enter your bank details below and click Add Account to Queue.");
-      return;
-    }
-    const hintDigits = accountHint.replace(/\D/g, "");
-    if (hintDigits.length < 4) {
-      toast.error("Enter at least the last 4 digits of your account number to fetch metadata.");
-      return;
-    }
-    setDiscovering(true);
-    try {
-      const res = await bankingApi.discover({
-        institution_code: selectedCode,
-        account_number_hint: hintDigits,
-        account_type: accountType,
-        opening_balance_minor: parseRupeesToPaise(openingBalanceInr),
+        if (targetWs) {
+          setCurrentWorkspace(targetWs);
+          if (targetWs.workspace_type === "parent" || targetWs.workspace_type === "minor") {
+            setSelectedTrack("parental");
+            setParentalRole(targetWs.workspace_type);
+          } else {
+            setSelectedTrack(targetWs.workspace_type);
+          }
+        }
+
+        if (typeof meta.selected_bank === "string" && typeof meta.selected_account_type === "string") {
+          setSelectedBank({
+            bankName: meta.selected_bank,
+            accountType: meta.selected_account_type,
+          });
+        }
+
+        const savedStep = Number(res.onboarding_step || 2);
+        if (savedStep >= 2 && savedStep <= 6 && res.onboarding_status === "in_progress") {
+          // If resuming past step 3 without a workspace, bring back cleanly to step 2/3
+          if (savedStep >= 4 && !targetWs) {
+            setStep(2);
+          } else {
+            setStep(savedStep);
+          }
+        } else if (res.workspaces.length === 0) {
+          setStep(2);
+        }
+        setHydrated(true);
+      })
+      .catch(() => {
+        if (active) setHydrated(true);
       });
-      const first = res.accounts[0];
-      if (!first) {
-        toast.error("No account metadata returned by adapter.");
-        return;
-      }
-      setAccountLabel(first.account_name);
-      setAccountType(first.suggested_account_type);
-      setStagedAccounts((prev) => [
-        ...prev,
-        {
-          localId: `${Date.now()}-${prev.length}`,
-          account_name: accountLabel.trim() || first.account_name,
-          bank_name: first.bank_name,
-          account_number_mask: first.account_number_mask,
-          account_type: first.suggested_account_type,
-          ownership_type: ownershipType,
-          initial_balance_minor: first.posted_balance_minor,
-          integration_provider: first.integration_provider,
-          external_account_ref: first.external_account_ref,
-        },
-      ]);
-      setAccountHint("");
-      setAccountLabel("");
-      setOpeningBalanceInr("");
-      toast.success(`Retrieved ${first.bank_name} (${first.account_number_mask}). Classify or add another account.`);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.detail : "Banking integration adapter could not fetch account.");
-    } finally {
-      setDiscovering(false);
+
+    return () => {
+      active = false;
+    };
+  }, [status, hydrated, paramMode, paramWsId]);
+
+  const effectiveWorkspaceType: WorkspaceType =
+    currentWorkspace?.workspace_type || resolveBackendWorkspaceType(selectedTrack, parentalRole);
+
+  const persistStep = async (nextStep: number, extraMeta: Record<string, unknown> = {}) => {
+    setStep(nextStep);
+    try {
+      await authApi.updateOnboarding({
+        onboarding_status: nextStep >= 7 ? "completed" : "in_progress",
+        onboarding_step: nextStep,
+        onboarding_metadata: extraMeta,
+      });
+    } catch {
+      // Do not block UI flow if transient patch fails
     }
   };
 
-  const handleStageManualAccount = (e: React.FormEvent) => {
-    e.preventDefault();
-    const digits = accountHint.replace(/\D/g, "");
-    const mask =
-      digits.length >= 4
-        ? `XX${digits.slice(-4)}`
-        : accountHint.trim() || "XX0001";
-    if (mask.length < 4) {
-      toast.error("Provide at least 4 characters/digits for the masked account identifier.");
-      return;
-    }
-    const label =
-      accountLabel.trim() || `${resolvedBankName} ${formatAccountTypeLabel(accountType)}`;
-    setStagedAccounts((prev) => [
-      ...prev,
-      {
-        localId: `${Date.now()}-${prev.length}`,
-        account_name: label,
-        bank_name: resolvedBankName,
-        account_number_mask: mask,
-        account_type: accountType,
-        ownership_type: ownershipType,
-        initial_balance_minor: parseRupeesToPaise(openingBalanceInr),
-        integration_provider:
-          selectedInstitution?.integration_mode || "manual",
-      },
-    ]);
-    setAccountHint("");
-    setAccountLabel("");
-    setOpeningBalanceInr("");
-    toast.success(`Added ${label} to connection queue.`);
-  };
-
-  const updateStagedField = <K extends keyof DraftAccount>(
-    localId: string,
-    key: K,
-    value: DraftAccount[K]
-  ) => {
-    setStagedAccounts((prev) =>
-      prev.map((item) => (item.localId === localId ? { ...item, [key]: value } : item))
+  if (status === "loading" || !hydrated) {
+    return (
+      <div className="min-h-screen bg-background p-6 max-w-4xl mx-auto space-y-6">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
     );
-  };
+  }
 
-  const removeStaged = (localId: string) => {
-    setStagedAccounts((prev) => prev.filter((item) => item.localId !== localId));
-  };
-
-  const handleCompleteAndConnect = async () => {
-    if (!targetWorkspace) {
-      toast.error("Workspace not initialized yet. Please refresh.");
-      return;
-    }
-    if (stagedAccounts.length === 0) {
-      toast.error("Add at least one bank account to continue, or skip to dashboard.");
-      return;
-    }
-    setConnecting(true);
-    try {
-      await bankingApi.connectAccounts(targetWorkspace.id, {
-        accounts: stagedAccounts.map((a) => ({
-          account_name: a.account_name,
-          bank_name: a.bank_name,
-          account_number_mask: a.account_number_mask,
-          account_type: a.account_type,
-          ownership_type: a.ownership_type,
-          initial_balance_minor: a.initial_balance_minor,
-          integration_provider: a.integration_provider,
-          external_account_ref: a.external_account_ref,
-        })),
-        mark_onboarding_complete: true,
-      });
-      await refreshSession();
-      toast.success(`Connected ${stagedAccounts.length} bank account(s).`);
-      router.replace("/dashboard");
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.detail : "Failed to connect bank accounts.");
-    } finally {
-      setConnecting(false);
-    }
-  };
+  if (status === "unauthenticated") return null;
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      <header className="border-b border-border/80 bg-card/40 backdrop-blur px-4 sm:px-8 py-4">
+    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between">
+      <header className="border-b border-border px-4 sm:px-6 py-4 bg-card/50 backdrop-blur">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
+          <Link href="/select-workspace" className="flex items-center gap-2.5">
             <BrandLogo size="md" />
-            <div>
-              <span className="font-brand font-bold text-lg tracking-tight block leading-none">
-                FinSight
-              </span>
-              <span className="text-[11px] text-muted-foreground">Bank Account Onboarding</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {user && (
-              <span className="hidden sm:inline text-xs text-muted-foreground">
-                Welcome, <strong className="text-foreground">{user.full_name}</strong>
-              </span>
+            <span className="font-brand font-bold text-lg tracking-tight">FinSight</span>
+          </Link>
+          <div className="flex items-center gap-2">
+            {workspaces.length > 0 && (
+              <Link href="/select-workspace">
+                <Button variant="ghost" size="sm">Workspace Hub</Button>
+              </Link>
             )}
             <ThemeToggle />
+            <Button variant="outline" size="sm" onClick={() => void logout()} className="gap-1.5">
+              <LogOut className="h-3.5 w-3.5" /> Logout
+            </Button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl w-full mx-auto px-4 sm:px-8 py-8 space-y-6 flex-1">
-        <div className="space-y-2">
-          <Badge variant="outline" className="text-[11px] font-mono">
-            STEP 1 OF 1 &bull; ACCOUNT LINKING & OWNERSHIP
-          </Badge>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Connect your bank accounts
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
-            Add one or more accounts, choose each account&apos;s exact banking type, and classify ownership individually as{" "}
-            <strong className="text-foreground">Personal</strong>,{" "}
-            <strong className="text-foreground">Family</strong>, or{" "}
-            <strong className="text-foreground">Joint</strong>. FinSight never guesses account ownership from your phone number.
-          </p>
+      <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6 flex-1">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">FinSight Guided Workspace Setup</h1>
+              <p className="text-xs text-muted-foreground">
+                Your progress is saved automatically—you can resume anytime without duplicating accounts.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-muted-foreground">Step {step} of 7</span>
+          </div>
+          <OnboardingStepper
+            currentStep={step}
+            onStepClick={(s) => {
+              if (s >= 2 && s < step) setStep(s);
+            }}
+          />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Connect Bank Account Form */}
-          <Card className="lg:col-span-7 p-6 space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-                  <Landmark className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold">Connect an Existing Bank Account</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Supports Account Aggregator sandbox discovery, statement import, or manual balance setup.
-                  </p>
-                </div>
-              </div>
+        {step === 2 && (
+          <Card className="p-6 space-y-6">
+            <div>
+              <h2 className="text-lg font-bold tracking-tight">Choose Your Financial Workspace</h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Select Personal, Parental, or Business Finance. Each workspace isolates its own accounts, analytics, and AI tools.
+              </p>
             </div>
 
-            <form onSubmit={handleStageManualAccount} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5 text-xs">
-                  <label htmlFor="bank-select" className="font-semibold">
-                    Bank / Institution
-                  </label>
-                  <select
-                    id="bank-select"
-                    value={selectedCode}
-                    onChange={(e) => setSelectedCode(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-input bg-background px-3 text-xs outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {institutions.map((inst) => (
-                      <option key={inst.code} value={inst.code}>
-                        {inst.name} ({inst.supports_account_discovery ? "AA Discovery" : "Statement Ready"})
-                      </option>
-                    ))}
-                    <option value="OTHER">Other Indian Bank</option>
-                  </select>
-                </div>
+            <WorkspaceSelectionCards
+              selectedTrack={selectedTrack}
+              parentalRole={parentalRole}
+              onSelectTrack={setSelectedTrack}
+              onSelectParentalRole={setParentalRole}
+            />
 
-                {selectedCode === "OTHER" ? (
-                  <div className="space-y-1.5 text-xs">
-                    <label htmlFor="custom-bank" className="font-semibold">
-                      Bank Name
-                    </label>
-                    <Input
-                      id="custom-bank"
-                      value={customBankName}
-                      onChange={(e) => setCustomBankName(e.target.value)}
-                      placeholder="Enter bank name"
-                      required
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 text-xs">
-                    <label htmlFor="acc-hint" className="font-semibold">
-                      Last 4 Digits / Masked Number
-                    </label>
-                    <Input
-                      id="acc-hint"
-                      value={accountHint}
-                      onChange={(e) => setAccountHint(e.target.value)}
-                      placeholder="Enter bank account number or last 4 digits"
-                      required
-                    />
-                  </div>
-                )}
-              </div>
-
-              {selectedCode === "OTHER" && (
-                <div className="space-y-1.5 text-xs">
-                  <label htmlFor="acc-hint-other" className="font-semibold">
-                    Last 4 Digits / Masked Number
-                  </label>
-                  <Input
-                    id="acc-hint-other"
-                    value={accountHint}
-                    onChange={(e) => setAccountHint(e.target.value)}
-                    placeholder="Enter bank account number"
-                    required
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5 text-xs">
-                  <label htmlFor="acc-label" className="font-semibold">
-                    Account Label (Optional)
-                  </label>
-                  <Input
-                    id="acc-label"
-                    value={accountLabel}
-                    onChange={(e) => setAccountLabel(e.target.value)}
-                    placeholder="Enter bank account label"
-                  />
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  <label htmlFor="acc-balance" className="font-semibold">
-                    Current Balance (INR)
-                  </label>
-                  <Input
-                    id="acc-balance"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={openingBalanceInr}
-                    onChange={(e) => setOpeningBalanceInr(e.target.value)}
-                    placeholder="Enter opening balance (INR)"
-                  />
-                </div>
-              </div>
-
-              {/* 6 Account Types */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold block">Account Type</span>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {ACCOUNT_TYPE_OPTIONS.map((opt) => {
-                    const active = accountType === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setAccountType(opt.value)}
-                        className={`text-left rounded-xl border p-2.5 transition-all ${
-                          active
-                            ? "border-primary bg-primary/10 ring-1 ring-primary"
-                            : "border-border hover:bg-secondary/50"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-semibold">{opt.label}</span>
-                          {active && <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />}
-                        </div>
-                        <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
-                          {opt.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Per-Account Ownership Classification */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold block">
-                  Ownership Classification (for this account)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {OWNERSHIP_OPTIONS.map((opt) => {
-                    const active = ownershipType === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setOwnershipType(opt.value)}
-                        className={`text-left rounded-xl border p-3 transition-all ${
-                          active
-                            ? "border-primary bg-primary/10 ring-1 ring-primary"
-                            : "border-border hover:bg-secondary/50"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold">{opt.label}</span>
-                          {active && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}
-                        </div>
-                        <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
-                          {opt.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {selectedInstitution?.supports_account_discovery && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleFetchFromIntegration()}
-                    disabled={discovering}
-                    className="gap-1.5"
-                  >
-                    {discovering ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    )}
-                    Fetch via Bank Adapter &amp; Queue
-                  </Button>
-                )}
-                <Button type="submit" variant="secondary" size="sm" className="gap-1.5">
-                  <Plus className="h-3.5 w-3.5" /> Add Account to Queue
-                </Button>
-              </div>
-            </form>
-          </Card>
-
-          {/* Right: Queued Accounts + Demo Exploration Option */}
-          <div className="lg:col-span-5 space-y-5">
-            <Card className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-semibold">Accounts Ready to Link ({stagedAccounts.length})</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Connect multiple accounts at once; reclassify any account anytime.
-                  </p>
-                </div>
-                <Building2 className="h-4 w-4 text-muted-foreground" />
-              </div>
-
-              {stagedAccounts.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-                  No accounts queued yet. Add your first bank account on the left.
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                  {stagedAccounts.map((acc) => {
-                    const ownMeta = getOwnershipMeta(acc.ownership_type);
-                    return (
-                      <div
-                        key={acc.localId}
-                        className="rounded-xl border border-border bg-secondary/20 p-3 space-y-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold truncate">{acc.account_name}</p>
-                            <p className="text-[11px] text-muted-foreground font-mono">
-                              {acc.bank_name} &bull; {acc.account_number_mask} &bull;{" "}
-                              {formatINR(acc.initial_balance_minor / 100)}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeStaged(acc.localId)}
-                            aria-label="Remove staged account"
-                            className="text-muted-foreground hover:text-destructive p-1"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <select
-                            aria-label={`Account type for ${acc.account_name}`}
-                            value={acc.account_type}
-                            onChange={(e) => updateStagedField(acc.localId, "account_type", e.target.value)}
-                            className="h-8 rounded-lg border border-input bg-background px-2 text-[11px]"
-                          >
-                            {ACCOUNT_TYPE_OPTIONS.map((t) => (
-                              <option key={t.value} value={t.value}>
-                                {t.label}
-                              </option>
-                            ))}
-                          </select>
-
-                          <select
-                            aria-label={`Ownership for ${acc.account_name}`}
-                            value={acc.ownership_type}
-                            onChange={(e) =>
-                              updateStagedField(
-                                acc.localId,
-                                "ownership_type",
-                                e.target.value as AccountOwnershipType
-                              )
-                            }
-                            className="h-8 rounded-lg border border-input bg-background px-2 text-[11px]"
-                          >
-                            {OWNERSHIP_OPTIONS.map((o) => (
-                              <option key={o.value} value={o.value}>
-                                {o.label} Ownership
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <Badge variant="outline" className={`text-[10px] ${ownMeta.badgeClass}`}>
-                            {ownMeta.label}
-                          </Badge>
-                          <Badge variant="secondary" className="text-[10px]">
-                            {formatAccountTypeLabel(acc.account_type)}
-                          </Badge>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
+            <div className="flex justify-end">
               <Button
                 type="button"
-                className="w-full gap-1.5"
-                disabled={stagedAccounts.length === 0 || connecting}
-                onClick={() => void handleCompleteAndConnect()}
+                onClick={() =>
+                  void persistStep(3, {
+                    selected_track: selectedTrack,
+                    selected_workspace_type: resolveBackendWorkspaceType(selectedTrack, parentalRole),
+                  })
+                }
+                className="gap-1.5 rounded-xl"
               >
-                {connecting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Connecting Accounts...
-                  </>
-                ) : (
-                  <>
-                    Connect {stagedAccounts.length || ""} Account{stagedAccounts.length === 1 ? "" : "s"} &amp; Open Dashboard
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
+                Continue to Profile Setup
+                <ArrowRight className="h-4 w-4" />
               </Button>
-            </Card>
+            </div>
+          </Card>
+        )}
 
-            {/* Statement Import & Quick Access Card */}
-            <Card className="p-6 space-y-3 border-border/90 bg-card/80">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FileSpreadsheet className="h-4 w-4 text-primary shrink-0" />
-                  <h2 className="text-sm font-semibold">Already have bank statements?</h2>
-                </div>
-                <Badge variant="outline" className="text-[10px]">
-                  CSV / XLSX
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Upload exported monthly statements anytime to categorize spending, detect recurring payments, and build cash-flow forecasts immediately.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => router.push("/import")}
-                  className="flex-1 gap-1.5"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
-                  Import Statements
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => router.push("/dashboard")}
-                  className="gap-1.5"
-                >
-                  Skip for Now
-                </Button>
-              </div>
-            </Card>
+        {step === 3 && (
+          <WorkspaceProfileStep
+            workspaceType={effectiveWorkspaceType}
+            user={user}
+            existingWorkspace={currentWorkspace}
+            onBack={() => void persistStep(2)}
+            onSaved={async (ws) => {
+              setCurrentWorkspace(ws);
+              await refreshSession();
+              await switchWorkspace(ws.id, false);
+              await persistStep(4, { active_onboarding_workspace_id: ws.id });
+            }}
+          />
+        )}
 
-            <Card className="p-4 bg-secondary/30 flex items-center gap-2.5 text-[11px] text-muted-foreground">
-              <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
-              <span>
-                You can import CSV/XLSX statements, connect additional bank accounts, or reclassify ownership anytime from your dashboard.
-              </span>
-            </Card>
-          </div>
-        </div>
+        {step === 4 && (
+          <BankSelectionStep
+            workspaceType={effectiveWorkspaceType}
+            initialBank={selectedBank.bankName}
+            initialAccountType={selectedBank.accountType}
+            onBack={() => void persistStep(3)}
+            onContinue={(sel) => {
+              setSelectedBank(sel);
+              void persistStep(5, {
+                selected_bank: sel.bankName,
+                selected_account_type: sel.accountType,
+              });
+            }}
+          />
+        )}
+
+        {step === 5 && currentWorkspace && (
+          <BankLinkOrUploadStep
+            workspace={currentWorkspace}
+            bankName={selectedBank.bankName}
+            accountType={selectedBank.accountType}
+            ifscPrefix={selectedBank.ifscPrefix}
+            defaultHolderName={
+              user?.full_name && user.full_name !== "FinSight Member" && user.full_name !== "TENET Member"
+                ? user.full_name
+                : ""
+            }
+            onBack={() => void persistStep(4)}
+            onCompleted={() => void persistStep(6)}
+          />
+        )}
+
+        {step === 6 && currentWorkspace && (
+          <AnalyzeSummaryStep
+            workspace={currentWorkspace}
+            onBack={() => void persistStep(5)}
+            onFinish={async () => {
+              await authApi.updateOnboarding({
+                onboarding_status: "completed",
+                onboarding_step: 7,
+              });
+              await refreshSession();
+              toast.success(`Welcome to ${currentWorkspace.name}!`);
+              await switchWorkspace(currentWorkspace.id, true);
+            }}
+          />
+        )}
       </main>
     </div>
+  );
+}
+
+export default function OnboardingPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="min-h-screen bg-background flex items-center justify-center text-sm text-muted-foreground">
+          Loading onboarding wizard...
+        </div>
+      }
+    >
+      <OnboardingWizardContent />
+    </React.Suspense>
   );
 }

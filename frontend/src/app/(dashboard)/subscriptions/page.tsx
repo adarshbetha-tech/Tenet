@@ -24,12 +24,6 @@ import {
   type AnalyticsResponse,
   type RecurringPatternItem,
 } from "@/lib/api";
-import {
-  RECHARTS_AXIS_STROKE,
-  RECHARTS_GRID_STROKE,
-  RECHARTS_TICK_STYLE,
-  RECHARTS_TOOLTIP_STYLE,
-} from "@/lib/chart-theme";
 import { formatDate, formatINR } from "@/lib/utils";
 
 export default function SubscriptionsPage() {
@@ -137,19 +131,17 @@ export default function SubscriptionsPage() {
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={lineData}>
-                <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} opacity={0.55} />
-                <XAxis
-                  dataKey="label"
-                  stroke={RECHARTS_AXIS_STROKE}
-                  tick={RECHARTS_TICK_STYLE}
-                />
-                <YAxis
-                  stroke={RECHARTS_AXIS_STROKE}
-                  tick={RECHARTS_TICK_STYLE}
-                />
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} />
+                <XAxis dataKey="label" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} />
                 <Tooltip
                   formatter={(v: unknown) => formatINR(Number(v || 0))}
-                  contentStyle={RECHARTS_TOOLTIP_STYLE}
+                  contentStyle={{
+                    backgroundColor: "hsl(var(--card))",
+                    borderColor: "hsl(var(--border))",
+                    borderRadius: "0.75rem",
+                    fontSize: "12px",
+                  }}
                 />
                 <Line type="monotone" dataKey="expense" name="Expenses" stroke="#f43f5e" strokeWidth={2} />
                 <Line type="monotone" dataKey="income" name="Income" stroke="#10b981" strokeWidth={2} />

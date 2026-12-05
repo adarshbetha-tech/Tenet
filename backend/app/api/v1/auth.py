@@ -33,7 +33,6 @@ from app.models.entities import (
     Workspace,
     WorkspaceMembership,
 )
-from app.services.ledger_service import serialize_account
 from app.services.otp import OTPProvider, OTPProviderConfigError, get_otp_provider, mask_phone
 from app.services.otp.challenge_service import (
     consume_registration_verification_token,
@@ -135,11 +134,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user: dict
     workspaces: list = []
-    accounts: list = []
-    needs_onboarding: bool = False
-    is_new_user: bool = False
-    has_demo_accounts: bool = False
-    has_real_accounts: bool = False
+    is_new_user: Optional[bool] = None
     onboarding: Optional[dict] = None
 
 
@@ -213,49 +208,6 @@ async def _fetch_user_workspaces(db: AsyncSession, user_id: str) -> list[dict]:
     ]
 
 
-async def _build_auth_profile(db: AsyncSession, user: User) -> dict:
-    workspaces = await _fetch_user_workspaces(db, user.id)
-    acc_rows = (
-        await db.execute(
-            select(Account)
-            .where(Account.user_id == user.id, Account.is_active == True)
-            .order_by(Account.created_at.asc())
-        )
-    ).scalars().all()
-    accounts = [serialize_account(acc) for acc in acc_rows]
-    has_demo = any(bool(getattr(acc, "is_demo", False)) for acc in acc_rows)
-    has_real = any(not bool(getattr(acc, "is_demo", False)) for acc in acc_rows)
-    needs_onboarding = user.onboarding_completed_at is None and len(acc_rows) == 0
-    onboarding = {
-        "status": getattr(user, "onboarding_status", "completed"),
-        "step": getattr(user, "onboarding_step", 7),
-        "metadata": getattr(user, "onboarding_metadata", None) or {},
-    }
-    return {
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role,
-            "phone_number": user.phone_number,
-            "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
-            "is_totp_enabled": user.is_totp_enabled,
-            "onboarding_completed_at": (
-                user.onboarding_completed_at.isoformat() if getattr(user, "onboarding_completed_at", None) else None
-            ),
-            "onboarding_status": onboarding["status"],
-            "onboarding_step": onboarding["step"],
-            "onboarding_metadata": onboarding["metadata"],
-        },
-        "workspaces": workspaces,
-        "accounts": accounts,
-        "needs_onboarding": needs_onboarding,
-        "has_demo_accounts": has_demo,
-        "has_real_accounts": has_real,
-        "onboarding": onboarding,
-    }
-
-
 def _serialize_auth_user(user: User) -> dict:
     return {
         "id": user.id,
@@ -265,9 +217,6 @@ def _serialize_auth_user(user: User) -> dict:
         "phone_number": user.phone_number,
         "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
         "is_totp_enabled": user.is_totp_enabled,
-        "onboarding_completed_at": (
-            user.onboarding_completed_at.isoformat() if getattr(user, "onboarding_completed_at", None) else None
-        ),
         "onboarding_status": getattr(user, "onboarding_status", "completed"),
         "onboarding_step": getattr(user, "onboarding_step", 7),
         "onboarding_metadata": getattr(user, "onboarding_metadata", None) or {},
@@ -342,6 +291,21 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
         )
     )
 
+    initial_minor = rupees_to_paise(50000)  # ₹50,000.00 simulated onboarding balance
+    account = Account(
+        workspace_id=personal_ws.id,
+        user_id=user.id,
+        account_name="HDFC Primary (Simulated)",
+        account_number_mask="XX1001",
+        bank_name="HDFC Bank",
+        account_type="savings",
+        available_balance_minor=initial_minor,
+        posted_balance_minor=initial_minor,
+        currency="INR",
+        is_simulated=True,
+        is_active=True,
+    )
+    db.add(account)
     db.add(
         AuditLog(
             workspace_id=personal_ws.id,
@@ -357,19 +321,19 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
 
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
-    profile = await _build_auth_profile(db, user)
+    workspaces = await _fetch_user_workspaces(db, user.id)
 
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user=profile["user"],
-        workspaces=profile["workspaces"],
-        accounts=profile["accounts"],
-        needs_onboarding=True,
-        is_new_user=True,
-        has_demo_accounts=False,
-        has_real_accounts=False,
-        onboarding=profile["onboarding"],
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
+        is_new_user=False,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -393,19 +357,19 @@ async def login(
 
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
-    profile = await _build_auth_profile(db, user)
+    workspaces = await _fetch_user_workspaces(db, user.id)
 
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user=profile["user"],
-        workspaces=profile["workspaces"],
-        accounts=profile["accounts"],
-        needs_onboarding=profile["needs_onboarding"],
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
         is_new_user=False,
-        has_demo_accounts=profile["has_demo_accounts"],
-        has_real_accounts=profile["has_real_accounts"],
-        onboarding=profile["onboarding"],
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -498,21 +462,69 @@ async def otp_verify(
     assert verified_user is not None
     access_token = create_access_token(verified_user.id)
     refresh_token = create_refresh_token(verified_user.id)
-    profile = await _build_auth_profile(db, verified_user)
+    workspaces = await _fetch_user_workspaces(db, verified_user.id)
     return {
         "access_token": access_token,
         "refresh_token": refresh_token,
         "token_type": "bearer",
         "purpose": "login",
         "verified": True,
-        "user": profile["user"],
-        "workspaces": profile["workspaces"],
-        "accounts": profile["accounts"],
-        "needs_onboarding": profile["needs_onboarding"],
-        "is_new_user": False,
-        "has_demo_accounts": profile["has_demo_accounts"],
-        "has_real_accounts": profile["has_real_accounts"],
+        "user": {
+            "id": verified_user.id,
+            "email": verified_user.email,
+            "full_name": verified_user.full_name,
+            "role": verified_user.role,
+            "phone_number": verified_user.phone_number,
+            "phone_verified_at": (
+                verified_user.phone_verified_at.isoformat() if verified_user.phone_verified_at else None
+            ),
+        },
+        "workspaces": workspaces,
     }
+
+
+class DevDemoLoginRequest(BaseModel):
+    workspace_type: Literal["personal", "minor", "parent", "business"] = "personal"
+
+
+@router.post("/dev-demo-login", response_model=TokenResponse)
+async def dev_demo_login(
+    req: DevDemoLoginRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Development-only synthetic demo login for the 4 seeded workspaces.
+    Strictly disabled and rejected with HTTP 403 when ENVIRONMENT=production.
+    """
+    if settings.ENVIRONMENT.strip().lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is disabled in production.",
+        )
+
+    demo_email = f"{req.workspace_type}@upismart.in"
+    user = (await db.execute(select(User).where(User.email == demo_email, User.is_active == True))).scalars().first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Seeded demo user '{demo_email}' not found.",
+        )
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    workspaces = await _fetch_user_workspaces(db, user.id)
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
+        is_new_user=False,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
+    )
 
 
 @router.post("/otp/request")
@@ -565,19 +577,19 @@ async def verify_mobile_otp_login(
 
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
-    profile = await _build_auth_profile(db, user)
+    workspaces = await _fetch_user_workspaces(db, user.id)
 
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user=profile["user"],
-        workspaces=profile["workspaces"],
-        accounts=profile["accounts"],
-        needs_onboarding=profile["needs_onboarding"],
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
         is_new_user=False,
-        has_demo_accounts=profile["has_demo_accounts"],
-        has_real_accounts=profile["has_real_accounts"],
-        onboarding=profile["onboarding"],
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -659,6 +671,21 @@ async def verify_mobile_otp_register(
         )
     )
 
+    initial_minor = rupees_to_paise(50000)
+    account = Account(
+        workspace_id=personal_ws.id,
+        user_id=user.id,
+        account_name="HDFC Primary (Simulated)",
+        account_number_mask="XX1001",
+        bank_name="HDFC Bank",
+        account_type="savings",
+        available_balance_minor=initial_minor,
+        posted_balance_minor=initial_minor,
+        currency="INR",
+        is_simulated=True,
+        is_active=True,
+    )
+    db.add(account)
     db.add(
         AuditLog(
             workspace_id=personal_ws.id,
@@ -674,19 +701,19 @@ async def verify_mobile_otp_register(
 
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
-    profile = await _build_auth_profile(db, user)
+    workspaces = await _fetch_user_workspaces(db, user.id)
 
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user=profile["user"],
-        workspaces=profile["workspaces"],
-        accounts=profile["accounts"],
-        needs_onboarding=True,
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
         is_new_user=True,
-        has_demo_accounts=False,
-        has_real_accounts=False,
-        onboarding=profile["onboarding"],
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -897,29 +924,39 @@ async def change_password(
     return {"success": True, "message": "Password updated successfully."}
 
 
-@router.post("/complete-onboarding")
-async def complete_onboarding(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    if current_user.onboarding_completed_at is None:
-        current_user.onboarding_completed_at = datetime.now(timezone.utc)
-        await db.commit()
-        await db.refresh(current_user)
-    return {
-        "success": True,
-        "onboarding_completed_at": current_user.onboarding_completed_at.isoformat(),
-    }
-
-
 @router.get("/me")
 async def get_me(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    profile = await _build_auth_profile(db, current_user)
+    accounts_res = await db.execute(select(Account).where(Account.user_id == current_user.id))
+    accounts = accounts_res.scalars().all()
+    workspaces = await _fetch_user_workspaces(db, current_user.id)
+
     return {
-        **profile["user"],
-        "workspaces": profile["workspaces"],
-        "accounts": profile["accounts"],
-        "needs_onboarding": profile["needs_onboarding"],
-        "has_demo_accounts": profile["has_demo_accounts"],
-        "has_real_accounts": profile["has_real_accounts"],
+        "id": current_user.id,
+        "email": current_user.email,
+        "full_name": current_user.full_name,
+        "role": current_user.role,
+        "phone_number": current_user.phone_number,
+        "phone_verified_at": (
+            current_user.phone_verified_at.isoformat() if current_user.phone_verified_at else None
+        ),
+        "is_totp_enabled": current_user.is_totp_enabled,
+        "onboarding_status": getattr(current_user, "onboarding_status", "completed"),
+        "onboarding_step": getattr(current_user, "onboarding_step", 7),
+        "onboarding_metadata": getattr(current_user, "onboarding_metadata", None) or {},
+        "workspaces": workspaces,
+        "accounts": [
+            {
+                "id": acc.id,
+                "workspace_id": acc.workspace_id,
+                "account_name": acc.account_name,
+                "bank_name": acc.bank_name,
+                "account_number_mask": acc.account_number_mask,
+                "account_type": acc.account_type,
+                "available_balance_minor": acc.available_balance_minor,
+                "posted_balance_minor": acc.posted_balance_minor,
+                "balance": paise_to_rupees(acc.posted_balance_minor),
+                "currency": acc.currency,
+            }
+            for acc in accounts
+        ],
     }

@@ -132,8 +132,7 @@ async def connect_bank_accounts(
         try:
             _, body, _ = await create_account_with_opening_ledger(
                 db,
-                workspace_id=ws_id,
-                currency=ws_currency,
+                workspace=ctx.workspace,
                 user_id=user_id,
                 account_name=item.account_name,
                 bank_name=item.bank_name,
@@ -142,13 +141,12 @@ async def connect_bank_accounts(
                 ownership_type=own_type,
                 initial_balance_minor=item.initial_balance_minor,
                 is_demo=False,
-                is_simulated=False if (item.integration_provider or "").startswith("open_banking") else True,
                 integration_provider=item.integration_provider or "manual",
                 external_account_ref=item.external_account_ref,
-                mark_onboarding_complete=req.mark_onboarding_complete,
                 idempotency_key=item_key,
             )
             created_accounts.append(body)
+            await db.refresh(ctx.workspace)
         except LedgerServiceError as exc:
             raise HTTPException(
                 status_code=exc.status_code,

@@ -11,7 +11,9 @@ import {
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   ShieldCheck,
+  Sparkles,
   Sun,
   User,
 } from "lucide-react";
@@ -23,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useThemePreference } from "@/components/providers/theme-provider";
-import { ApiError, authApi, commonApi } from "@/lib/api";
+import { apiRequest, ApiError, authApi, commonApi } from "@/lib/api";
 
 export default function SettingsPage() {
   const { user, activeWorkspace, refreshSession, logout } = useAuth();
@@ -45,6 +47,8 @@ export default function SettingsPage() {
   const [confirmNewPassword, setConfirmNewPassword] = React.useState("");
   const [showCurrentPw, setShowCurrentPw] = React.useState(false);
   const [changingPw, setChangingPw] = React.useState(false);
+
+  const [seeding, setSeeding] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -128,6 +132,21 @@ export default function SettingsPage() {
       toast.error(err instanceof ApiError ? err.detail : "Password change failed");
     } finally {
       setChangingPw(false);
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    setSeeding(true);
+    try {
+      const res = await apiRequest<{ message: string }>("/api/proxy/demo/seed", {
+        method: "POST",
+        workspaceId: activeWorkspace?.id,
+      });
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Demo seed failed");
+    } finally {
+      setSeeding(false);
     }
   };
 
@@ -387,12 +406,12 @@ export default function SettingsPage() {
         </Card>
       </div>
 
-      {/* Security & Session Controls */}
+      {/* Security & Planned Identity Controls + Demo Seed */}
       <Card className="p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-bold">Security &amp; Session Management</h2>
+            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+            <h2 className="text-base font-bold">Security & Planned Identity Integrations</h2>
           </div>
           <Link href="/security">
             <Button variant="outline" size="xs">
@@ -403,27 +422,37 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3 rounded-lg border flex items-center justify-between">
-            <span>HttpOnly Session &amp; Logout Revocation</span>
+            <span>HttpOnly Session & Logout Revocation</span>
             <CheckCircle2 className="h-4 w-4 text-primary shrink-0" aria-label="Active" />
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
-            <span>Twilio SMS OTP Verification</span>
-            <CheckCircle2 className="h-4 w-4 text-primary shrink-0" aria-label="Active" />
+            <span>Password Recovery & Email Verification</span>
+            <Badge variant="warning">Coming Soon</Badge>
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
-            <span>TOTP Multi-Factor Authentication</span>
-            <Badge variant="outline">Configurable</Badge>
+            <span>Google OAuth Sign-In</span>
+            <Badge variant="warning">Coming Soon</Badge>
           </div>
           <div className="p-3 rounded-lg border flex items-center justify-between">
-            <span>Passkey &amp; OAuth Sign-In</span>
-            <Badge variant="secondary">Planned</Badge>
+            <span>2FA Login Challenge Flow</span>
+            <Badge variant="warning">Coming Soon</Badge>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-border">
-          <Button variant="destructive" size="sm" onClick={() => void logout()}>
-            Logout Session
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <span>Seed synthetic 6-month transactions into your active workspace (non-production only).</span>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => void handleSeedDemo()} disabled={seeding} className="gap-1.5">
+              <RefreshCw className={`h-3.5 w-3.5 ${seeding ? "animate-spin" : ""}`} />
+              {seeding ? "Seeding..." : "Seed Synthetic Demo"}
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => void logout()}>
+              Logout Session
+            </Button>
+          </div>
         </div>
       </Card>
     </div>

@@ -40,7 +40,7 @@ FOUR_WORKSPACE_DEMO_SPECS = [
         "bank_name": "HDFC Bank",
         "account_mask": "XX1101",
         "account_type": "savings",
-        "balance_rupees": 24500,
+        "balance_rupees": 145820,
     },
     {
         "email": "minor@upismart.in",
@@ -53,7 +53,7 @@ FOUR_WORKSPACE_DEMO_SPECS = [
         "bank_name": "SBI",
         "account_mask": "XX2202",
         "account_type": "wallet",
-        "balance_rupees": 1800,
+        "balance_rupees": 3500,
     },
     {
         "email": "parent@upismart.in",
@@ -66,7 +66,7 @@ FOUR_WORKSPACE_DEMO_SPECS = [
         "bank_name": "ICICI Bank",
         "account_mask": "XX3303",
         "account_type": "savings",
-        "balance_rupees": 42000,
+        "balance_rupees": 240000,
     },
     {
         "email": "business@upismart.in",
@@ -79,7 +79,7 @@ FOUR_WORKSPACE_DEMO_SPECS = [
         "bank_name": "Axis Bank",
         "account_mask": "XX4404",
         "account_type": "current",
-        "balance_rupees": 65000,
+        "balance_rupees": 312500,
     },
 ]
 
@@ -281,12 +281,12 @@ async def seed_dev_demo_accounts(db: AsyncSession) -> dict[str, Any]:
     # Seed realistic Personal Finance transactions, budgets, goal, notification
     p_ws, p_user, p_acc = ws_by_type["personal"], user_by_type["personal"], acc_by_type["personal"]
     personal_txs = [
-        (36000.0, "Tech Corp India", "techcorp@hdfcbank", "DEMO_P_SAL_01", "Salary credit", cats_by_slug.get("salary-income"), 12, False, None, None),
-        (-9500.0, "House Landlord", "landlord@icici", "DEMO_P_RENT_01", "Monthly apartment rent", cats_by_slug.get("housing-rent"), 10, False, None, None),
-        (-1240.0, "Blinkit Groceries", "blinkit@axis", "DEMO_P_GRC_01", "Weekly household essentials", cats_by_slug.get("groceries"), 6, False, None, None),
-        (-480.0, "Swiggy UPI", "swiggy@icici", "DEMO_P_FD_01", "Lunch order", cats_by_slug.get("food-dining"), 4, False, None, None),
-        (-599.0, "Jio Fiber Broadband", "jio@axisbank", "DEMO_P_BIL_01", "Monthly broadband bill", cats_by_slug.get("bills-utilities"), 3, False, None, None),
-        (-3200.0, "Unusual Late-Night Gadget", "store@unknown", "DEMO_P_ANO_01", "Flagged unusual late-night debit", cats_by_slug.get("shopping"), 1, True, "outlier", "Exceeds typical shopping median by >2.5x"),
+        (160000.0, "Tech Corp India", "techcorp@hdfcbank", "DEMO_P_SAL_01", "Salary credit", cats_by_slug.get("salary-income"), 12, False, None, None),
+        (-28000.0, "House Landlord", "landlord@icici", "DEMO_P_RENT_01", "Monthly apartment rent", cats_by_slug.get("housing-rent"), 10, False, None, None),
+        (-1840.0, "Blinkit Groceries", "blinkit@axis", "DEMO_P_GRC_01", "Weekly household essentials", cats_by_slug.get("groceries"), 6, False, None, None),
+        (-680.0, "Swiggy UPI", "swiggy@icici", "DEMO_P_FD_01", "Lunch order", cats_by_slug.get("food-dining"), 4, False, None, None),
+        (-666.0, "Jio Fiber Broadband", "jio@axisbank", "DEMO_P_BIL_01", "Monthly broadband bill", cats_by_slug.get("bills-utilities"), 3, False, None, None),
+        (-9500.0, "Unusual Late-Night Gadget", "store@unknown", "DEMO_P_ANO_01", "Flagged unusual late-night debit", cats_by_slug.get("shopping"), 1, True, "outlier", "Exceeds typical shopping median by >2.5x"),
     ]
     for amt, payee, vpa, ref, desc, cid, days, flagged, ftype, freason in personal_txs:
         await _ensure_tx(
@@ -318,7 +318,7 @@ async def seed_dev_demo_accounts(db: AsyncSession) -> dict[str, Any]:
                     workspace_id=p_ws.id,
                     user_id=p_user.id,
                     category_id=cats_by_slug["food-dining"],
-                    monthly_limit_minor=rupees_to_paise(6000),
+                    monthly_limit_minor=rupees_to_paise(12000),
                 )
             )
 
@@ -328,8 +328,8 @@ async def seed_dev_demo_accounts(db: AsyncSession) -> dict[str, Any]:
                 workspace_id=p_ws.id,
                 user_id=p_user.id,
                 name="Emergency Buffer (6 Months)",
-                target_amount_minor=rupees_to_paise(100000),
-                current_amount_minor=rupees_to_paise(48000),
+                target_amount_minor=rupees_to_paise(300000),
+                current_amount_minor=rupees_to_paise(185000),
                 target_date=datetime.now(timezone.utc) + timedelta(days=180),
                 color="#10B981",
                 icon="shield",
@@ -386,7 +386,7 @@ async def seed_dev_demo_accounts(db: AsyncSession) -> dict[str, Any]:
         user_id=parent_user.id,
         account_id=par_acc.id,
         category_id=cats_by_slug.get("bills-utilities"),
-        amount_rupees=-6500.0,
+        amount_rupees=-18500.0,
         payee="National Public School",
         vpa="npsfees@icici",
         upi_ref="DEMO_PAR_FEE_01",

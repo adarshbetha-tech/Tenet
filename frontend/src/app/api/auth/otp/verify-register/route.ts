@@ -68,11 +68,6 @@ export async function POST(request: NextRequest) {
       {
         user: data.user,
         workspaces,
-        accounts: data.accounts || [],
-        needsOnboarding: data.needs_onboarding ?? true,
-        isNewUser: data.is_new_user ?? true,
-        hasDemoAccounts: false,
-        hasRealAccounts: false,
         activeWorkspaceId: defaultWs?.id ?? null,
       },
       { status: 201 }

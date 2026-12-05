@@ -77,16 +77,12 @@ export async function GET(request: NextRequest) {
         role: meData.role,
         phone_number: meData.phone_number,
         is_totp_enabled: meData.is_totp_enabled,
-        onboarding_completed_at: meData.onboarding_completed_at ?? null,
         onboarding_status: meData.onboarding_status || "completed",
         onboarding_step: meData.onboarding_step ?? 7,
         onboarding_metadata: meData.onboarding_metadata || {},
       },
       workspaces,
       accounts: meData.accounts || [],
-      needsOnboarding: Boolean(meData.needs_onboarding),
-      hasDemoAccounts: Boolean(meData.has_demo_accounts),
-      hasRealAccounts: Boolean(meData.has_real_accounts),
       activeWorkspaceId: activeWs?.id ?? null,
     });
 

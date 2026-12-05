@@ -4,15 +4,20 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Activity,
   Bell,
+  Building2,
   Check,
   ChevronDown,
   HelpCircle,
+  Home,
+  Landmark,
   Layers,
   LogOut,
   Monitor,
   Moon,
   PanelLeft,
+  Receipt,
   Search,
   Settings,
   ShieldCheck,
@@ -22,7 +27,6 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { AnimatedHeaderNav } from "@/components/layout/animated-header-nav";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   Command,
@@ -47,12 +51,8 @@ import {
   useThemePreference,
   type ThemePreference,
 } from "@/components/providers/theme-provider";
-import { commonApi, type NotificationRecord } from "@/lib/api";
-import {
-  WORKSPACE_META,
-  WORKSPACE_NAV_ITEMS,
-  getPrimaryHeaderNavItems,
-} from "@/lib/navigation";
+import { commonApi, type NotificationRecord, type WorkspaceType } from "@/lib/api";
+import { WORKSPACE_META, WORKSPACE_NAV_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 function getInitials(name?: string | null): string {
@@ -65,14 +65,45 @@ function getInitials(name?: string | null): string {
     .join("");
 }
 
+function getTopNavPills(wsType: WorkspaceType) {
+  switch (wsType) {
+    case "minor":
+      return [
+        { label: "HOME", href: "/minor", icon: Home },
+        { label: "TRANSACTIONS", href: "/transactions", icon: Receipt },
+        { label: "ALLOWANCE", href: "/minor/allowance", icon: Activity },
+        { label: "BANKS", href: "/accounts", icon: Landmark },
+      ];
+    case "parent":
+      return [
+        { label: "HOME", href: "/parent", icon: Home },
+        { label: "MINORS", href: "/parent/minors", icon: Layers },
+        { label: "APPROVALS", href: "/parent/approvals", icon: ShieldCheck },
+        { label: "BANKS", href: "/accounts", icon: Landmark },
+      ];
+    case "business":
+      return [
+        { label: "HOME", href: "/business", icon: Home },
+        { label: "TRANSACTIONS", href: "/transactions", icon: Receipt },
+        { label: "CASH FLOW", href: "/business/cash-flow", icon: Activity },
+        { label: "BANKS", href: "/accounts", icon: Building2 },
+      ];
+    default:
+      return [
+        { label: "HOME", href: "/dashboard", icon: Home },
+        { label: "TRANSACTIONS", href: "/transactions", icon: Receipt },
+        { label: "CASH FLOW", href: "/forecasts", icon: Activity },
+        { label: "BANKS", href: "/accounts", icon: Landmark },
+      ];
+  }
+}
+
 export function TopBar({
   onToggleSidebar,
   sidebarOpen,
-  desktopSidebarOpen,
 }: {
   onToggleSidebar?: () => void;
   sidebarOpen?: boolean;
-  desktopSidebarOpen?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -89,7 +120,7 @@ export function TopBar({
   const wsType = activeWorkspace?.workspace_type || "personal";
   const wsMeta = WORKSPACE_META[wsType];
   const navItems = WORKSPACE_NAV_ITEMS[wsType];
-  const topNavItems = getPrimaryHeaderNavItems(wsType);
+  const topNavPills = getTopNavPills(wsType);
 
   const notificationsRef = React.useRef<NotificationRecord[]>([]);
   notificationsRef.current = notifications;
@@ -127,7 +158,7 @@ export function TopBar({
         if (closed) return;
 
         const configuredOrigin = process.env.NEXT_PUBLIC_WS_URL;
-        const defaultOrigin = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname}:8002`;
+        const defaultOrigin = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname}:8000`;
         const wsOrigin = (configuredOrigin || defaultOrigin).replace(/\/$/, "");
         const lastId = notificationsRef.current[0]?.id;
         const sinceQs = lastId ? `&since_id=${encodeURIComponent(lastId)}` : "";
@@ -257,17 +288,14 @@ export function TopBar({
 
   return (
     <>
-      <header className="h-16 border-b border-border/80 bg-background/85 backdrop-blur-xl sticky top-0 z-30 px-3 sm:px-5">
-        <div className="max-w-[1440px] mx-auto h-full flex items-center justify-between gap-2 sm:gap-3">
-          {/* Left: Brand Logo (merged with sidebar when desktop sidebar is open) + Sidebar Toggle + Theme + Search */}
-          <div className="flex items-center gap-2 shrink-0">
+      <header className="h-16 border-b border-border/80 bg-background/85 backdrop-blur-xl sticky top-0 z-30 px-3 sm:px-6">
+        <div className="max-w-[1440px] mx-auto h-full flex items-center justify-between gap-2 sm:gap-4">
+          {/* Left: Brand Logo + Sidebar Toggle + Pill Theme Switch + Search */}
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 max-w-xl">
             <Link
               href={wsMeta.defaultRoute}
               aria-label="FinSight Home"
-              className={cn(
-                "flex items-center gap-2 shrink-0 hover:opacity-90 transition-opacity",
-                desktopSidebarOpen && "lg:hidden"
-              )}
+              className="flex items-center gap-2 shrink-0 hover:opacity-90 transition-opacity"
             >
               <BrandLogo size="md" />
               <span className="font-brand font-bold text-lg tracking-tight text-foreground hidden sm:inline">
@@ -290,7 +318,7 @@ export function TopBar({
               <PanelLeft className="h-4 w-4" />
             </button>
 
-            {/* Sleek Pill Theme Switcher */}
+            {/* Sleek Pill Theme Switcher (matches reference header aesthetic) */}
             <button
               type="button"
               onClick={cycleTheme}
@@ -328,12 +356,12 @@ export function TopBar({
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              aria-label="Open quick search"
-              className="flex items-center justify-center sm:justify-between gap-2 bg-card/70 border border-border/80 rounded-xl w-9 sm:w-32 xl:w-36 2xl:w-48 px-0 sm:px-3 h-9 text-xs text-muted-foreground hover:border-primary/50 transition-colors overflow-hidden shrink-0"
+              className="relative flex-1 min-w-0 max-w-xs text-left bg-card/70 border border-border/80 rounded-xl pl-8 sm:pl-9 pr-3 sm:pr-16 h-9 text-xs text-muted-foreground hover:border-primary/50 transition-colors flex items-center"
             >
-              <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-              <span className="truncate hidden sm:inline flex-1 text-left">Search</span>
-              <span className="hidden 2xl:inline-flex items-center gap-1 shrink-0">
+              <Search className="absolute left-2.5 sm:left-3 h-3.5 w-3.5 text-muted-foreground" />
+              <span className="truncate block sm:hidden">Search...</span>
+              <span className="truncate hidden sm:block">Search anything</span>
+              <span className="absolute right-2 hidden sm:inline-flex items-center gap-1">
                 <kbd className="inline-flex h-5 items-center rounded border border-border bg-secondary/80 px-1.5 font-mono text-[10px] text-muted-foreground">
                   cmd
                 </kbd>
@@ -344,18 +372,33 @@ export function TopBar({
             </button>
           </div>
 
-          {/* Center: Uniform Animated Header Navigation */}
-          <AnimatedHeaderNav
-            ariaLabel="Primary Workspace Views"
-            className="hidden xl:flex shrink-0 min-w-0"
-            items={topNavItems.map((item) => ({
-              label: item.label,
-              href: item.href,
-              active:
+          {/* Center/Right: Pill Navigation Tabs */}
+          <nav
+            aria-label="Primary Workspace Views"
+            className="hidden xl:flex items-center gap-1 rounded-xl border border-border/80 bg-card/70 p-1"
+          >
+            {topNavPills.map((item) => {
+              const Icon = item.icon;
+              const isActive =
                 pathname === item.href ||
-                (item.href !== wsMeta.defaultRoute && pathname.startsWith(`${item.href}/`)),
-            }))}
-          />
+                (item.href !== wsMeta.defaultRoute && pathname.startsWith(`${item.href}/`));
+              return (
+                <Link
+                  key={item.href + item.label}
+                  href={item.href}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold tracking-wider transition-all",
+                    isActive
+                      ? "bg-[var(--bento-pill-active)] text-[var(--bento-pill-active-fg)] shadow-sm"
+                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
 
           {/* Far Right: Workspace Switcher, Notifications, Profile */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
