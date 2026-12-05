@@ -83,13 +83,19 @@ async def evaluate_workspace_budgets(
     *,
     include_archived: bool = False,
     reference_now: Optional[datetime] = None,
+    preloaded_txs: Optional[list] = None,
+    preloaded_cat_map: Optional[dict[str, Category]] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
     month_start, days_in_month, elapsed_days, remaining_days = _month_bounds(now)
 
-    month_txs, cat_map, _ = await load_settled_workspace_transactions(
-        db, workspace_id, start_date=month_start, end_date=now
-    )
+    if preloaded_txs is not None and preloaded_cat_map is not None:
+        month_txs = [t for t in preloaded_txs if month_start <= as_utc(t.date) <= now]
+        cat_map = preloaded_cat_map
+    else:
+        month_txs, cat_map, _ = await load_settled_workspace_transactions(
+            db, workspace_id, start_date=month_start, end_date=now
+        )
     month_debits = [t for t in month_txs if t.direction == "debit"]
     total_month_spent_minor = sum(int(t.amount_minor) for t in month_debits)
 
@@ -363,12 +369,18 @@ async def compute_adaptive_budget_suggestions(
     workspace_id: str,
     *,
     reference_now: Optional[datetime] = None,
+    preloaded_txs: Optional[list] = None,
+    preloaded_cat_map: Optional[dict[str, Category]] = None,
 ) -> list[dict[str, Any]]:
     now = reference_now or datetime.now(timezone.utc)
     ninety_days_ago = now - timedelta(days=90)
-    txs, cat_map, _ = await load_settled_workspace_transactions(
-        db, workspace_id, start_date=ninety_days_ago, end_date=now
-    )
+    if preloaded_txs is not None and preloaded_cat_map is not None:
+        txs = [t for t in preloaded_txs if ninety_days_ago <= as_utc(t.date) <= now]
+        cat_map = preloaded_cat_map
+    else:
+        txs, cat_map, _ = await load_settled_workspace_transactions(
+            db, workspace_id, start_date=ninety_days_ago, end_date=now
+        )
 
     monthly_cat_totals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for t in txs:

@@ -151,7 +151,7 @@ def _dispatch_error_http_exception(exc: Exception) -> HTTPException:
             )
         if exc.provider_code in (21211, 21614, 60200):
             return HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="This mobile number cannot receive SMS verification messages. Please verify the number and try again.",
             )
     return HTTPException(
@@ -179,12 +179,12 @@ async def send_otp_challenge(
     current_user: Optional[User] = None,
 ) -> dict:
     if purpose not in ALLOWED_PURPOSES:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported OTP purpose")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unsupported OTP purpose")
 
     try:
         phone_e164 = normalize_indian_phone(raw_phone)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     logger.info(
         "OTP send request received: purpose=%s masked=%s provider_selected=%s",
@@ -348,11 +348,11 @@ async def resend_otp_challenge(
     client_ip: str,
 ) -> dict:
     if purpose not in ALLOWED_PURPOSES:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported OTP purpose")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unsupported OTP purpose")
     try:
         phone_e164 = normalize_indian_phone(raw_phone)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     logger.info(
         "OTP send request received: purpose=%s masked=%s provider_selected=%s",
@@ -489,12 +489,12 @@ async def verify_otp_challenge(
     full_name: Optional[str] = None,
 ) -> tuple[OtpChallenge, Optional[User], Optional[str]]:
     if purpose not in ALLOWED_PURPOSES:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported OTP purpose")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unsupported OTP purpose")
     try:
         phone_e164 = normalize_indian_phone(raw_phone)
         validated_code = validate_otp_code(code, settings.OTP_LENGTH)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     challenge = (
         await db.execute(select(OtpChallenge).where(OtpChallenge.id == challenge_id))
@@ -855,7 +855,7 @@ async def consume_registration_verification_token(
         try:
             normalized_input = normalize_indian_phone(raw_phone)
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
         if normalized_input != phone_e164:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

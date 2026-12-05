@@ -235,6 +235,19 @@ def detect_workspace_anomalies(
         cat_name = cat_map[t.category_id].name if t.category_id in cat_map else "Uncategorized"
         cat_amounts[cat_name].append(paise_to_rupees(int(t.amount_minor)))
 
+    # Precompute category-level stats when a category has >= 30 rows to avoid O(N^2) list copies/percentiles
+    import numpy as np
+
+    large_cat_stats: dict[str, tuple[float, float, float, float]] = {}
+    for cname, vals in cat_amounts.items():
+        if len(vals) >= 30:
+            arr = np.abs(np.array(vals, dtype=float))
+            q25, median, q75 = np.percentile(arr, [25, 50, 75])
+            upper = float(q75 + 1.5 * (q75 - q25))
+            mean = float(np.mean(arr))
+            std = float(np.std(arr)) or 1.0
+            large_cat_stats[cname] = (upper, mean, std, float(median))
+
     anomalies: list[dict[str, Any]] = []
     for t in reversed(debits):
         tx_dt = as_utc(t.date)
@@ -243,15 +256,31 @@ def detect_workspace_anomalies(
         cat_name = cat_map[t.category_id].name if t.category_id in cat_map else "Uncategorized"
         amt_rupees = paise_to_rupees(int(t.amount_minor))
 
-        # Compare against peer transactions in same category excluding current value when >= 5 rows exist
-        peers = cat_amounts.get(cat_name, [])
-        baseline = list(peers)
-        if len(baseline) >= 5:
-            try:
-                baseline.remove(amt_rupees)
-            except ValueError:
-                pass
-        outlier = anomaly_detector.detect_category_outliers(amt_rupees, baseline, cat_name)
+        if cat_name in large_cat_stats:
+            upper_bound, mean, std, median = large_cat_stats[cat_name]
+            curr = abs(amt_rupees)
+            z_score = (curr - mean) / std
+            if curr > upper_bound and z_score > 2.0:
+                ratio = round(curr / (median or 1.0), 1)
+                outlier = {
+                    "type": "category_outlier",
+                    "z_score": round(z_score, 2),
+                    "ratio_to_median": ratio,
+                    "reason": f"Flagged because this is {ratio}x your median spend (₹{median:,.0f}) in {cat_name}",
+                }
+            else:
+                outlier = None
+        else:
+            peers = cat_amounts.get(cat_name, [])
+            if len(peers) >= 5:
+                baseline = list(peers)
+                try:
+                    baseline.remove(amt_rupees)
+                except ValueError:
+                    pass
+            else:
+                baseline = peers
+            outlier = anomaly_detector.detect_category_outliers(amt_rupees, baseline, cat_name)
         if outlier:
             anomalies.append(
                 {

@@ -39,7 +39,7 @@ def _require_idempotency_key(raw: Optional[str]) -> str:
         )
     if len(cleaned) > 128:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
                 "code": "INVALID_IDEMPOTENCY_KEY",
                 "message": "Idempotency-Key header must not exceed 128 characters.",
@@ -59,7 +59,7 @@ def _parse_optional_date(raw: Optional[str]) -> Optional[datetime]:
             return datetime.strptime(raw, "%Y-%m-%d").replace(tzinfo=timezone.utc)
         except ValueError as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Invalid date format; expected YYYY-MM-DD or ISO-8601 timestamp.",
             ) from exc
 

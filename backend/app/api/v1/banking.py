@@ -84,7 +84,7 @@ async def discover_bank_accounts(
             opening_balance_minor=req.opening_balance_minor,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     return {
         "requires_explicit_ownership_classification": True,
@@ -126,7 +126,7 @@ async def connect_bank_accounts(
             acc_type = normalize_account_type(item.account_type)
             own_type = normalize_ownership_type(item.ownership_type)
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
         item_key = f"{base_key}:{idx}" if base_key else None
         try:

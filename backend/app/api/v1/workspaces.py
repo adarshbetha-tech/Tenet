@@ -305,7 +305,7 @@ async def create_workspace(
     ws_type = req.workspace_type.strip().lower()
     if ws_type not in VALID_WORKSPACE_TYPES:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"workspace_type must be one of {sorted(VALID_WORKSPACE_TYPES)}",
         )
 
@@ -415,13 +415,13 @@ async def create_workspace_account(
     clean_type = (req.account_type or "savings").strip().lower()
     if clean_type not in ALL_VALID_ACCOUNT_TYPES:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unsupported account_type '{req.account_type}'.",
         )
     clean_ownership = (req.ownership_type or "personal").strip().lower()
     if clean_ownership not in {"personal", "family", "joint"}:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unsupported ownership_type '{req.ownership_type}'.",
         )
     masked_num = mask_account_number(req.account_number_mask)
@@ -502,7 +502,7 @@ async def update_workspace_account(
     if req.ownership_type is not None:
         clean_own = req.ownership_type.strip().lower()
         if clean_own not in {"personal", "family", "joint"}:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid ownership_type.")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid ownership_type.")
         acc.ownership_type = clean_own
     if req.is_active is not None:
         if not req.is_active and acc.available_balance_minor != acc.posted_balance_minor:

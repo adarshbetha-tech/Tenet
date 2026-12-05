@@ -89,7 +89,7 @@ async def update_profile(
             try:
                 normalized = normalize_indian_phone(raw)
             except ValueError as exc:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
             if normalized != current_user.phone_number:
                 verified_owner = (
                     await db.execute(

@@ -4,9 +4,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
 from app.core.money import paise_to_rupees
-from app.services.intelligence.analytics_service import compute_workspace_analytics
+from app.models.entities import Account
+from app.services.intelligence.analytics_service import (
+    compute_workspace_analytics,
+    load_settled_workspace_transactions,
+)
 from app.services.intelligence.budget_service import (
     compute_adaptive_budget_suggestions,
     evaluate_workspace_budgets,
@@ -22,11 +27,36 @@ async def generate_workspace_recommendations(
     reference_now: Optional[datetime] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
-    analytics = await compute_workspace_analytics(db, workspace_id, period="monthly", reference_now=now)
-    budget_eval = await evaluate_workspace_budgets(db, workspace_id, reference_now=now)
-    adaptive_suggestions = await compute_adaptive_budget_suggestions(db, workspace_id, reference_now=now)
+    preloaded_data = await load_settled_workspace_transactions(db, workspace_id)
+    all_txs, cat_map, _ = preloaded_data
+    accounts = list(
+        (
+            await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
+        ).scalars().all()
+    )
+    analytics = await compute_workspace_analytics(
+        db,
+        workspace_id,
+        period="monthly",
+        reference_now=now,
+        preloaded_data=preloaded_data,
+        preloaded_accounts=accounts,
+    )
+    budget_eval = await evaluate_workspace_budgets(
+        db, workspace_id, reference_now=now, preloaded_txs=all_txs, preloaded_cat_map=cat_map
+    )
+    adaptive_suggestions = await compute_adaptive_budget_suggestions(
+        db, workspace_id, reference_now=now, preloaded_txs=all_txs, preloaded_cat_map=cat_map
+    )
     goals = await list_workspace_goals(db, workspace_id, reference_now=now)
-    forecast = await compute_workspace_forecast(db, workspace_id, reference_now=now)
+    forecast = await compute_workspace_forecast(
+        db,
+        workspace_id,
+        reference_now=now,
+        preloaded_txs=all_txs,
+        preloaded_accounts=accounts,
+        preloaded_recurring=analytics["recurring_vs_discretionary"]["recurring_patterns"],
+    )
 
     recommendations: list[dict[str, Any]] = []
     total_exp_minor = int(analytics["total_expenses_minor"])

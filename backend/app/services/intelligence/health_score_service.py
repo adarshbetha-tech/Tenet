@@ -59,7 +59,7 @@ async def compute_explainable_health_score(
     ws_type = ws.workspace_type if ws else "personal"
 
     preloaded_data = await load_settled_workspace_transactions(db, workspace_id)
-    all_txs, _, _ = preloaded_data
+    all_txs, cat_map, _ = preloaded_data
     accounts = list(
         (
             await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
@@ -74,7 +74,9 @@ async def compute_explainable_health_score(
         preloaded_data=preloaded_data,
         preloaded_accounts=accounts,
     )
-    budget_eval = await evaluate_workspace_budgets(db, workspace_id, reference_now=now)
+    budget_eval = await evaluate_workspace_budgets(
+        db, workspace_id, reference_now=now, preloaded_txs=all_txs, preloaded_cat_map=cat_map
+    )
     goals = await list_workspace_goals(db, workspace_id, reference_now=now)
     liquid_minor = sum(int(a.available_balance_minor or 0) for a in accounts)
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-05 — PyJWT Migration, Scale Optimizations, Coverage & Accessibility Hardening (`main`)
+- **Security:** Replaced `python-jose` + `ecdsa` (`PYSEC-2026-4298`, `PYSEC-2026-1325`) with `PyJWT>=2.10.1` across `core/security.py`, `api/v1/auth.py`, `services/realtime/notification_service.py`, and `requirements.txt` (`pip-audit`: 0 vulnerabilities). Added `images: { unoptimized: true }` in `frontend/next.config.mjs` to mitigate Next.js 14 Image Optimizer advisories.
+- **Efficiency & Code Quality:** Preloaded shared data across `recommendation_service.py`, `budget_service.py`, and `health_score_service.py`; replaced $O(N^2)$ anomaly peer list copies with precomputed category statistics for >= 30 rows in `analytics_service.py`; eliminated all 20 deprecated `HTTP_422_UNPROCESSABLE_ENTITY` usages (0 pytest warnings).
+- **Accessibility & Testing:** Added `aria-label` + `aria-hidden` on `/budgets` archive icon button (`unlabeledButtons: 0` across all audited desktop & mobile routes); added `backend/tests/test_critical_coverage_expansion.py` (`98 passed` with `pytest --cov`), `frontend/tests/frontend-unit.test.mjs` (`npm test` 3/3 passed), and verified scale (100 / 1,000 / 10,000 tx in constant 3 SQL queries) and 50-worker concurrency (`100/100` OK).
+
 ### 2026-12-05 — Efficiency, Code Quality, Security, Accessibility & Test Hardening (branch `fix/finsight-dashboard-sync`)
 - **Backend Efficiency:** Eliminated duplicate DB loads in `compute_workspace_analytics`, `compute_workspace_forecast`, `get_dashboard_summary`, and `compute_explainable_health_score` via preloaded context sharing; replaced ORM hydration in `GET /dashboard/income-vs-expense` with column projection; deduplicated unchanged 5-minute `FinancialHealthSnapshot` inserts on `GET /insights/health-score`; added `GZipMiddleware(minimum_size=1024)` in `app/main.py`.
 - **Code Quality:** Migrated `Settings` to Pydantic v2 `SettingsConfigDict`, replaced `datetime.utcnow()` in `recurring/detector.py`, `forecasting/engine.py`, and `test_security_audit.py`, configured `asyncio_default_fixture_loop_scope = function` in `pytest.ini` (warnings reduced `48 -> 1`).

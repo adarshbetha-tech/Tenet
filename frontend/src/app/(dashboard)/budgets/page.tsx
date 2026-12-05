@@ -323,9 +323,11 @@ export default function BudgetsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label={`Archive ${b.category_name} budget`}
+                      title={`Archive ${b.category_name} budget`}
                       onClick={() => void handleArchive(b.id!, b.category_name)}
                     >
-                      <Archive className="h-3.5 w-3.5" />
+                      <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
                   )}
                 </div>

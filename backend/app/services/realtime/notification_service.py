@@ -4,7 +4,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -53,7 +54,7 @@ def decode_ws_ticket(ticket: str) -> Optional[dict[str, Any]]:
         if payload.get("type") != "ws_ticket":
             return None
         return payload
-    except JWTError:
+    except InvalidTokenError:
         return None
 
 

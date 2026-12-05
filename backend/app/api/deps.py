@@ -45,8 +45,8 @@ async def get_current_user_with_token(
 
     jti: Optional[str] = payload.get("jti")
     if jti:
-        revoked = await db.execute(select(RevokedToken).where(RevokedToken.jti == jti))
-        if revoked.scalars().first():
+        revoked = await db.execute(select(RevokedToken.id).where(RevokedToken.jti == jti))
+        if revoked.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session has been invalidated",
