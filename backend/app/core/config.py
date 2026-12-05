@@ -63,6 +63,12 @@ class Settings(BaseSettings):
     OTP_IP_HOURLY_LIMIT: int = 15
     OTP_PROVIDER_TIMEOUT_SECONDS: float = 10.0
 
+    # Account Aggregator provider mode: sandbox (synthetic demo) | licensed_disabled (fail-closed placeholder)
+    AA_PROVIDER: str = "sandbox"
+    AA_BASE_URL: str = ""
+    AA_CLIENT_ID: str = ""
+    AA_CLIENT_SECRET: str = ""
+
     ALLOWED_ORIGINS: List[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",

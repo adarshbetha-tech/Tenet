@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.money import paise_to_rupees
-from app.models.entities import Budget, Category, Notification
+from app.models.entities import Budget, Category, Notification, TransactionCategoryAllocation
 from app.services.intelligence.analytics_service import (
     as_utc,
     load_settled_workspace_transactions,
@@ -94,8 +94,27 @@ async def evaluate_workspace_budgets(
     total_month_spent_minor = sum(int(t.amount_minor) for t in month_debits)
 
     spend_by_cat_minor: dict[Optional[str], int] = defaultdict(int)
+    month_debit_ids = [t.id for t in month_debits]
+    allocs_by_tx: dict[str, list[TransactionCategoryAllocation]] = defaultdict(list)
+    if month_debit_ids:
+        alloc_rows = (
+            await db.execute(
+                select(TransactionCategoryAllocation).where(
+                    TransactionCategoryAllocation.workspace_id == workspace_id,
+                    TransactionCategoryAllocation.transaction_id.in_(month_debit_ids),
+                )
+            )
+        ).scalars().all()
+        for a in alloc_rows:
+            allocs_by_tx[a.transaction_id].append(a)
+
     for t in month_debits:
-        spend_by_cat_minor[t.category_id] += int(t.amount_minor)
+        tx_allocs = allocs_by_tx.get(t.id)
+        if tx_allocs:
+            for a in tx_allocs:
+                spend_by_cat_minor[a.category_id] += int(a.amount_minor)
+        else:
+            spend_by_cat_minor[t.category_id] += int(t.amount_minor)
 
     budget_stmt = select(Budget).where(Budget.workspace_id == workspace_id)
     if not include_archived:

@@ -483,6 +483,50 @@ async def otp_verify(
     }
 
 
+class DevDemoLoginRequest(BaseModel):
+    workspace_type: Literal["personal", "minor", "parent", "business"] = "personal"
+
+
+@router.post("/dev-demo-login", response_model=TokenResponse)
+async def dev_demo_login(
+    req: DevDemoLoginRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Development-only synthetic demo login for the 4 seeded workspaces.
+    Strictly disabled and rejected with HTTP 403 when ENVIRONMENT=production.
+    """
+    if settings.ENVIRONMENT.strip().lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is disabled in production.",
+        )
+
+    demo_email = f"{req.workspace_type}@upismart.in"
+    user = (await db.execute(select(User).where(User.email == demo_email, User.is_active == True))).scalars().first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Seeded demo user '{demo_email}' not found.",
+        )
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    workspaces = await _fetch_user_workspaces(db, user.id)
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
+        is_new_user=False,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
+    )
+
+
 @router.post("/otp/request")
 async def request_mobile_otp(
     req: OtpRequestBody,

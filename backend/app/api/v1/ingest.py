@@ -28,7 +28,7 @@ from app.services.categorization.service import (
     load_workspace_categorization_context,
 )
 from app.services.import_service import create_import_preview
-from app.services.integrations.account_aggregator import aa_service, mask_account_number
+from app.services.integrations.account_aggregator import aa_service, get_aa_provider, mask_account_number
 from app.services.integrations.webhooks import process_razorpay_webhook_payload
 from app.services.ledger_service import (
     LedgerServiceError,
@@ -828,6 +828,22 @@ async def sync_aa_consent_transactions(
         "account": serialize_account(acc),
         "consent": _serialize_consent(consent),
         "message": f"Synced {inserted} transactions ({duplicates} duplicates skipped) from {consent.bank_name} Sandbox.",
+    }
+
+
+@router.get("/account-aggregator/provider-status")
+async def get_aa_provider_status(
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+):
+    _ = ctx
+    provider = get_aa_provider()
+    if hasattr(provider, "provider_info"):
+        return provider.provider_info()
+    return {
+        "provider": settings.AA_PROVIDER,
+        "mode": "sandbox",
+        "synthetic_demo": True,
+        "message": "Synthetic Account Aggregator sandbox active (no live bank feeds).",
     }
 
 

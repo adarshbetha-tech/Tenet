@@ -4,6 +4,7 @@ import * as React from "react";
 import { FileSpreadsheet, RefreshCw, RotateCcw } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { StatementUploader } from "@/components/import/statement-uploader";
+import { ReceiptUploadPanel } from "@/components/intelligence/receipt-upload-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -164,6 +165,8 @@ export default function ImportPage() {
           </div>
         )}
       </Card>
+
+      {activeWorkspace && <ReceiptUploadPanel workspaceId={activeWorkspace.id} />}
     </div>
   );
 }

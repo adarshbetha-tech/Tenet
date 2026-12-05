@@ -19,6 +19,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceRestrictedCard } from "@/components/workspace/workspace-guard";
+import { DigitalTwinPanel } from "@/components/intelligence/digital-twin-panel";
 import { analyticsApi, ApiError, type ForecastResponse } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 
@@ -238,6 +239,13 @@ export default function ForecastsPage() {
           </Card>
         </>
       ) : null}
+
+      {activeWorkspace && (
+        <DigitalTwinPanel
+          workspaceId={activeWorkspace.id}
+          workspaceType={activeWorkspace.workspace_type}
+        />
+      )}
     </div>
   );
 }

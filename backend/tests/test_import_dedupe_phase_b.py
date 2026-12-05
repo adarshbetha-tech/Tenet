@@ -307,7 +307,7 @@ async def test_invalid_files_historical_double_count_protection_and_atomic_rollb
             bad_ext = await client.post(
                 "/api/v1/ingest/upload",
                 headers=_auth(tok, ws_id),
-                files={"file": ("statement.pdf", b"%PDF-1.4 fake", "application/pdf")},
+                files={"file": ("statement.txt", b"not a statement", "text/plain")},
                 data={"account_id": acc_id},
             )
             assert bad_ext.status_code == 400

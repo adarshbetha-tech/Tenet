@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### FinSight v2.0 Intelligence Upgrade (branch `feature/finsight-v2-intelligence`)
+- **Alembic `0012_finsight_v2_intelligence`:** Added `saved_simulations`, `receipts`, `receipt_items`, `transaction_category_allocations`, `financial_health_snapshots`, `proactive_insights`, `background_job_states`, and `notification_preferences`.
+- **Financial Digital Twin (`/api/v1/simulation/*`):** Implemented read-only scenario simulation (`preview`, `compare`, `templates`, `scenarios` CRUD) across Personal, Minor, Parent, and Business workspaces with seeded Monte Carlo uncertainty and zero balance/ledger mutation.
+- **Explainable Parental Intervention:** Added `assess_minor_spending_risk` and `GET /api/v1/workspaces/{ws_id}/parent/minors/{minor_ws_id}/risk-assessment`, plus enriched approval notifications and Explain Risk UI on Parent Approvals.
+- **Receipt Intelligence & Split Expenses (`/api/v1/receipts/*`):** Added magic-byte/Pillow/pdfplumber validation, consent-gated Gemini multimodal + deterministic fallback extraction, transaction candidate matching, learned `MerchantRule` updates, and `TransactionCategoryAllocation` splits with non-double-counting analytics & budget aggregation.
+- **Explainable Financial Health Score (`/api/v1/insights/health-score`):** Added 7-factor weighted scoring (Personal/Parent), Minor wellness, and Business cash-vs-accrual health with weight normalization, `data_coverage_pct`, and `FinancialHealthSnapshot` history.
+- **Proactive Insights & Persistent Scheduler (`/api/v1/proactive/*`):** Added deduplicated proactive insights (`dismiss`/`resolve`), `NotificationPreference`, and `BackgroundJobState` single-instance locked job execution without Redis/Celery.
+- **AI Agent Tool Registry:** Expanded from 45 to 51 read-only workspace-authorized tools across all 10 agents.
+- **AA Provider Abstraction & Safe PDF Statements:** Added `AA_PROVIDER` (`sandbox` | `licensed_disabled`) with fail-closed licensed placeholder and `pdfplumber` PDF statement validation/parsing in `bank_parsers.py`.
+- **Dev-Only Demo Access:** Added `POST /api/v1/auth/dev-demo-login` (strictly disabled with HTTP 403 when `ENVIRONMENT=production`).
+- **Frontend v2 Integration:** Added `DigitalTwinPanel` (`forecasts` & `business/cash-flow`), `ReceiptUploadPanel` (`import`), Proactive Alerts (`insights`), and Explain Risk Score (`parent/approvals`) preserving existing FinSight design.
+
 ### 2026-12-05 — Separate Login/Registration OTP Modes & Dev Daily SMS Limit (`OTP_DAILY_SMS_LIMIT=20`)
 - **Scope:** Restored landing-page button routing (`Login`/`Login with Mobile OTP` → `/login`, `Get Started`/`Create Account` → `/register`), updated `UnifiedMobileAuth` to support distinct `login` (`Welcome Back`, mobile number only, `purpose="login"` without creating accounts) and `register` (`Create Your Account`, `Full Name` + mobile number, `purpose="unified"` creating accounts only post-OTP and safely signing into existing verified numbers without overwriting profiles) modes, restored `OTP_MAX_ATTEMPTS=5` and set local dev `OTP_DAILY_SMS_LIMIT=20` in `backend/.env` (keeping production default `5`), and added human-readable retry time to daily limit `429` responses.
 

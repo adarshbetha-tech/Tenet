@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from app.core.config import settings
 from app.core.money import rupees_to_paise
 from app.services.parsers.base import ParsedRow, generate_dedupe_hash
 
@@ -275,6 +276,32 @@ class MockAccountAggregatorSandbox(AccountAggregatorProvider):
                 )
             )
         return results, opening_balance_minor
+
+
+class DisabledLicensedAccountAggregator:
+    """Fail-closed placeholder for a licensed RBI Account Aggregator TSP integration."""
+
+    provider_name = "licensed_disabled"
+
+    def provider_info(self) -> Dict[str, Any]:
+        return {
+            "provider": self.provider_name,
+            "mode": "disabled",
+            "synthetic_demo": False,
+            "message": "Licensed AA provider is disabled. Set AA_PROVIDER=sandbox for synthetic demo flows.",
+        }
+
+    def discover_accounts(self, *args, **kwargs):
+        raise RuntimeError("Licensed Account Aggregator provider is disabled in this environment.")
+
+    def fetch_consent_transactions(self, *args, **kwargs):
+        raise RuntimeError("Licensed Account Aggregator provider is disabled in this environment.")
+
+
+def get_aa_provider():
+    if settings.AA_PROVIDER.strip().lower() == "licensed_disabled":
+        return DisabledLicensedAccountAggregator()
+    return aa_service
 
 
 aa_service = MockAccountAggregatorSandbox()

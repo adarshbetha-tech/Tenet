@@ -10,8 +10,11 @@ from app.services.intelligence.analytics_service import (
     load_settled_workspace_transactions,
 )
 from app.services.intelligence.forecast_service import compute_workspace_forecast
+from app.services.intelligence.health_score_service import (
+    compute_explainable_health_score,
+    list_health_score_history,
+)
 from app.services.intelligence.recommendation_service import (
-    compute_financial_health_score,
     generate_workspace_recommendations,
 )
 from app.services.recurring.detector import recurring_detector
@@ -81,7 +84,27 @@ async def get_insights_feed(
 
 @router.get("/health-score")
 async def get_insights_health_score(
+    period_days: int = Query(30, ge=7, le=365),
+    persist: bool = Query(True),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    return await compute_financial_health_score(db, ctx.workspace.id)
+    return await compute_explainable_health_score(
+        db,
+        ctx.workspace.id,
+        user_id=ctx.user.id,
+        period_days=period_days,
+        persist_snapshot=persist,
+    )
+
+
+@router.get("/health-score/history")
+async def get_insights_health_score_history(
+    limit: int = Query(12, ge=1, le=60),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    return {
+        "workspace_id": ctx.workspace.id,
+        "snapshots": await list_health_score_history(db, ctx.workspace.id, limit=limit),
+    }

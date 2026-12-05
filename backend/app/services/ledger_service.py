@@ -34,7 +34,7 @@ from app.services.categorization.service import (
     classify_with_context,
     load_workspace_categorization_context,
 )
-from app.services.parent_minor_policy import evaluate_minor_spending_policy
+from app.services.parent_minor_policy import assess_minor_spending_risk, evaluate_minor_spending_policy
 from app.services.realtime.notification_service import (
     broadcast_queued_notifications,
     queue_workspace_role_notifications,
@@ -2428,6 +2428,18 @@ async def submit_minor_payment(
         db.add(approval_req)
         await db.flush()
 
+        risk_assessment = await assess_minor_spending_risk(
+            db,
+            minor_workspace_id=ws_id,
+            amount_minor=amount_minor,
+            payee_merchant=clean_merchant,
+            vpa=vpa,
+            description=description or purpose_note or "",
+            category_id=resolved_cat_id,
+            classification_confidence=cat_res.get("confidence"),
+            now=now,
+        )
+
         if _pref_enabled(controlling, "on_approval_needed"):
             ws_events.extend(
                 await queue_workspace_role_notifications(
@@ -2438,7 +2450,9 @@ async def submit_minor_payment(
                     title="Payment Approval Required",
                     message=(
                         f"Minor requested ₹{paise_to_rupees(amount_minor):,.2f} for {clean_merchant} "
-                        f"(threshold ₹{paise_to_rupees(policy.effective_threshold_minor):,.2f})."
+                        f"(threshold ₹{paise_to_rupees(policy.effective_threshold_minor):,.2f}). "
+                        f"Risk: {risk_assessment['risk_level']} ({risk_assessment['risk_score']}/100) — "
+                        f"{risk_assessment['explanation']}"
                     ),
                     severity="warning",
                     action_url=f"/parent?approval_id={req_id}",
@@ -2486,6 +2500,7 @@ async def submit_minor_payment(
             "transaction": serialize_transaction(tx),
             "ledger_entry": serialize_ledger_entry(hold_entry),
             "approval_request": serialize_approval_request(approval_req),
+            "risk_assessment": risk_assessment,
             "account": {
                 "id": acc_id_val,
                 "available_balance_minor": new_avail,

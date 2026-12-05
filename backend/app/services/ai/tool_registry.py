@@ -54,6 +54,14 @@ from app.services.ai.agents import (
     search_transactions,
     simulate_spending_scenario,
 )
+from app.services.ai.agents.v2_tools import (
+    get_explainable_health_score_tool,
+    get_minor_risk_explanation_tool,
+    get_proactive_insights_feed_tool,
+    get_receipt_allocations_summary_tool,
+    run_digital_twin_preview_tool,
+    simulate_business_cashflow_scenario_tool,
+)
 
 ToolHandler = Callable[[AsyncSession, WorkspaceContext, dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -162,6 +170,14 @@ TOOL_DEFINITIONS: list[RegisteredTool] = [
     RegisteredTool("get_learning_progress", "FinancialLearningAgent", "Get minor financial learning completion progress and unlocked achievements.", LEARNING_WS, _empty_schema(), get_learning_progress),
     RegisteredTool("get_financial_glossary", "FinancialLearningAgent", "Explain core financial literacy terms in age-appropriate language.", LEARNING_WS, _empty_schema(), get_financial_glossary),
     RegisteredTool("evaluate_quiz_answers", "FinancialLearningAgent", "Get read-only summary of quiz progress and learning recommendations.", LEARNING_WS, _empty_schema(), evaluate_quiz_answers),
+
+    # v2.0 Intelligence Tools (Read-Only, Workspace-Authorized)
+    RegisteredTool("get_explainable_health_score", "PersonalFinanceAgent", "Get 7-factor explainable financial health score, coverage %, and improvement opportunities.", ALL_WS, _empty_schema(), get_explainable_health_score_tool),
+    RegisteredTool("get_receipt_allocations_summary", "TransactionIntelligenceAgent", "List uploaded receipts, extracted line items, and split category allocations.", ALL_WS, _empty_schema(), get_receipt_allocations_summary_tool),
+    RegisteredTool("run_digital_twin_preview", "ForecastingAgent", "Run a read-only What-If Financial Digital Twin scenario simulation without mutating balances.", ALL_WS, {"type": "OBJECT", "properties": {"scenario_type": {"type": "STRING", "description": "Scenario type e.g. one_time_purchase, monthly_savings_delta, delay_purchase"}, "horizon_days": {"type": "INTEGER", "description": "7, 30, 90, 180, or 365"}, "amount_rupees": {"type": "NUMBER", "description": "One-time amount in INR"}}}, run_digital_twin_preview_tool),
+    RegisteredTool("get_minor_risk_explanation", "ParentMinorFinancialAgent", "Explain parental policy and behavioral risk assessment for a proposed minor transaction.", FAMILY_WS, {"type": "OBJECT", "properties": {"minor_workspace_id": {"type": "STRING", "description": "Minor workspace UUID"}, "amount_rupees": {"type": "NUMBER", "description": "Proposed amount in INR"}, "payee_merchant": {"type": "STRING", "description": "Payee merchant name"}}}, get_minor_risk_explanation_tool),
+    RegisteredTool("simulate_business_cashflow_scenario", "BusinessFinanceAgent", "Simulate business cash-flow scenarios (delayed customer payment, supplier cost increase, hiring, inventory).", BUSINESS_WS, {"type": "OBJECT", "properties": {"scenario_type": {"type": "STRING", "description": "delayed_customer_payment, supplier_cost_increase, hire_employee, inventory_purchase, business_revenue_change"}, "horizon_days": {"type": "INTEGER", "description": "7, 30, 90, 180, or 365"}, "amount_rupees": {"type": "NUMBER", "description": "Amount in INR"}}}, simulate_business_cashflow_scenario_tool),
+    RegisteredTool("get_proactive_insights_feed", "RecommendationAgent", "Fetch active deduplicated proactive financial insights and recommended actions.", ALL_WS, _empty_schema(), get_proactive_insights_feed_tool),
 ]
 
 TOOL_BY_NAME: dict[str, RegisteredTool] = {t.name: t for t in TOOL_DEFINITIONS}

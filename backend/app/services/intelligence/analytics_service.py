@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.money import paise_to_rupees
-from app.models.entities import Account, Category, RawIngest, Transaction
+from app.models.entities import Account, Category, RawIngest, Transaction, TransactionCategoryAllocation
 from app.services.anomaly.detector import anomaly_detector
 from app.services.recurring.detector import recurring_detector
 
@@ -346,16 +346,36 @@ async def compute_workspace_analytics(
         round((inc_delta_minor / prev_month_inc_minor) * 100.0, 1) if prev_month_inc_minor > 0 else None
     )
 
-    # Category-wise & merchant-wise expenditure
+    # Category-wise & merchant-wise expenditure (respecting split TransactionCategoryAllocation without double-counting)
     cat_totals_minor: dict[Optional[str], int] = defaultdict(int)
     cat_counts: dict[Optional[str], int] = defaultdict(int)
     merchant_totals_minor: dict[str, int] = defaultdict(int)
 
+    debit_ids = [t.id for t in period_txs if t.direction == "debit"]
+    allocs_by_tx: dict[str, list[TransactionCategoryAllocation]] = defaultdict(list)
+    if debit_ids:
+        alloc_rows = (
+            await db.execute(
+                select(TransactionCategoryAllocation).where(
+                    TransactionCategoryAllocation.workspace_id == workspace_id,
+                    TransactionCategoryAllocation.transaction_id.in_(debit_ids),
+                )
+            )
+        ).scalars().all()
+        for a in alloc_rows:
+            allocs_by_tx[a.transaction_id].append(a)
+
     for t in period_txs:
         if t.direction != "debit":
             continue
-        cat_totals_minor[t.category_id] += int(t.amount_minor)
-        cat_counts[t.category_id] += 1
+        tx_allocs = allocs_by_tx.get(t.id)
+        if tx_allocs:
+            for a in tx_allocs:
+                cat_totals_minor[a.category_id] += int(a.amount_minor)
+                cat_counts[a.category_id] += 1
+        else:
+            cat_totals_minor[t.category_id] += int(t.amount_minor)
+            cat_counts[t.category_id] += 1
         merchant_totals_minor[t.payee_merchant or "Unknown Merchant"] += int(t.amount_minor)
 
     category_breakdown = []

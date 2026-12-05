@@ -2348,3 +2348,222 @@ export const aaApi = {
       }
     ),
 };
+
+// =====================================================================
+// FinSight v2.0 Intelligence APIs (Digital Twin, Proactive, Receipts, Health, Parental Risk)
+// =====================================================================
+
+export interface SimulationPreviewPayload {
+  scenario_type: string;
+  horizon_days: 7 | 30 | 90 | 180 | 365;
+  title?: string;
+  amount_rupees?: number;
+  monthly_delta_rupees?: number;
+  pct_change?: number;
+  delay_days?: number;
+}
+
+export interface SimulationPreviewResult {
+  workspace_id: string;
+  workspace_type: string;
+  title: string;
+  scenario_type: string;
+  horizon_days: number;
+  read_only_guaranteed: boolean;
+  baseline_projection: {
+    starting_balance_minor: number;
+    starting_balance: number;
+    ending_balance_minor: number;
+    ending_balance: number;
+    runway_days: number;
+  };
+  alternative_projection: {
+    ending_balance_minor: number;
+    ending_balance: number;
+    runway_days: number;
+  };
+  financial_impact: {
+    delta_end_balance_minor: number;
+    delta_end_balance: number;
+    runway_days_baseline: number;
+    runway_days_scenario: number;
+  };
+  timeline: Array<{
+    day: number;
+    date: string;
+    baseline_balance: number;
+    scenario_balance: number;
+  }>;
+  risk_factors: Array<{ code: string; severity: string; message: string }>;
+  suggested_alternatives: string[];
+  data_sufficiency: { status: string; distinct_days: number; tx_count: number; reason: string };
+}
+
+export const simulationApi = {
+  getTemplates: (wsId: string) =>
+    apiRequest<{
+      workspace_id: string;
+      workspace_type: string;
+      templates: Array<{
+        id: string;
+        title: string;
+        scenario_type: string;
+        description: string;
+        default_params: Record<string, unknown>;
+      }>;
+    }>("/api/proxy/simulation/templates", { workspaceId: wsId }),
+  preview: (wsId: string, payload: SimulationPreviewPayload) =>
+    apiRequest<SimulationPreviewResult>("/api/proxy/simulation/preview", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  compare: (wsId: string, horizon_days: 7 | 30 | 90 | 180 | 365, scenarios: SimulationPreviewPayload[]) =>
+    apiRequest<{ workspace_id: string; horizon_days: number; scenarios: SimulationPreviewResult[] }>(
+      "/api/proxy/simulation/compare",
+      {
+        method: "POST",
+        workspaceId: wsId,
+        body: JSON.stringify({ horizon_days, scenarios }),
+      }
+    ),
+  save: (wsId: string, title: string, scenario: SimulationPreviewPayload) =>
+    apiRequest<{ id: string; title: string }>("/api/proxy/simulation/scenarios", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify({ title, scenario }),
+    }),
+  listSaved: (wsId: string) =>
+    apiRequest<{ workspace_id: string; scenarios: Array<Record<string, unknown>> }>(
+      "/api/proxy/simulation/scenarios",
+      { workspaceId: wsId }
+    ),
+};
+
+export interface ProactiveInsightRecord {
+  id: string;
+  workspace_id: string;
+  insight_type: string;
+  priority: "low" | "medium" | "high" | "critical";
+  title: string;
+  summary: string;
+  why_it_matters: string;
+  recommended_action: string;
+  confidence: number;
+  status: string;
+  created_at?: string | null;
+}
+
+export const proactiveApi = {
+  getInsights: (wsId: string, refresh = true) =>
+    apiRequest<{ workspace_id: string; total: number; insights: ProactiveInsightRecord[] }>(
+      `/api/proxy/proactive/insights?refresh=${refresh ? "true" : "false"}`,
+      { workspaceId: wsId }
+    ),
+  dismiss: (wsId: string, insightId: string) =>
+    apiRequest<ProactiveInsightRecord>(
+      `/api/proxy/proactive/insights/${encodeURIComponent(insightId)}/dismiss`,
+      { method: "POST", workspaceId: wsId }
+    ),
+  resolve: (wsId: string, insightId: string) =>
+    apiRequest<ProactiveInsightRecord>(
+      `/api/proxy/proactive/insights/${encodeURIComponent(insightId)}/resolve`,
+      { method: "POST", workspaceId: wsId }
+    ),
+};
+
+export interface ReceiptRecord {
+  id: string;
+  workspace_id: string;
+  transaction_id?: string | null;
+  file_name: string;
+  mime_type: string;
+  merchant_name?: string | null;
+  total_minor: number;
+  total: number;
+  extraction_provider?: string | null;
+  extraction_confidence?: number | null;
+  status: string;
+  items: Array<{
+    id: string;
+    item_name: string;
+    quantity: number;
+    total_minor: number;
+    total: number;
+    suggested_category_id?: string | null;
+    confirmed_category_id?: string | null;
+    needs_review: boolean;
+  }>;
+}
+
+export const receiptsApi = {
+  list: (wsId: string) =>
+    apiRequest<{ workspace_id: string; receipts: ReceiptRecord[] }>("/api/proxy/receipts", {
+      workspaceId: wsId,
+    }),
+  upload: async (wsId: string, file: File, aiConsent: boolean, rawTextHint?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("ai_consent_granted", aiConsent ? "true" : "false");
+    if (rawTextHint) form.append("raw_text_hint", rawTextHint);
+    const resp = await fetch("/api/proxy/receipts/upload", {
+      method: "POST",
+      headers: { "X-Workspace-ID": wsId },
+      body: form,
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ detail: "Receipt upload failed" }));
+      throw new ApiError(resp.status, err.detail || "Receipt upload failed");
+    }
+    return (await resp.json()) as ReceiptRecord;
+  },
+  matchCandidates: (wsId: string, receiptId: string) =>
+    apiRequest<{
+      receipt_id: string;
+      candidates: Array<{
+        transaction_id: string;
+        payee_merchant: string;
+        amount_minor: number;
+        amount: number;
+        date: string;
+        match_score: number;
+        reasons: string[];
+      }>;
+    }>(`/api/proxy/receipts/${encodeURIComponent(receiptId)}/match-candidates`, { workspaceId: wsId }),
+  confirm: (
+    wsId: string,
+    receiptId: string,
+    payload: {
+      transaction_id?: string;
+      item_categories?: Record<string, string>;
+      allocations?: Array<{ category_id: string; amount_minor: number; note?: string }>;
+    }
+  ) =>
+    apiRequest<ReceiptRecord>(`/api/proxy/receipts/${encodeURIComponent(receiptId)}/confirm`, {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  remove: (wsId: string, receiptId: string) =>
+    apiRequest<{ deleted: boolean }>(`/api/proxy/receipts/${encodeURIComponent(receiptId)}`, {
+      method: "DELETE",
+      workspaceId: wsId,
+    }),
+};
+
+export const parentRiskApi = {
+  assessMinorRisk: (wsId: string, minorWsId: string, amountMinor: number, payeeMerchant: string) =>
+    apiRequest<{
+      risk_score: number;
+      risk_level: string;
+      classification: string;
+      triggered_rules: string[];
+      explanation: string;
+      recommended_action: string;
+    }>(
+      `/api/proxy/workspaces/${encodeURIComponent(wsId)}/parent/minors/${encodeURIComponent(
+        minorWsId
+      )}/risk-assessment?amount_minor=${amountMinor}&payee_merchant=${encodeURIComponent(payeeMerchant)}`,
+      { workspaceId: wsId }
+    ),
+};

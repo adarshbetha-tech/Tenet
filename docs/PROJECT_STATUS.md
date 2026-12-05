@@ -7,6 +7,7 @@
 ---
 
 ## 1. Executive Summary
+FinSight v2.0 builds on the verified v1.0 baseline (`finsight-hackathon-stable-v1.0` at `2e2777a1f5d89a2743bec9d81c2395452950fc72`) on branch `feature/finsight-v2-intelligence`, adding Alembic `0012_finsight_v2_intelligence`, Financial Digital Twin simulation, Explainable Parental Risk Assessment, Receipt Intelligence & Split Allocations, 7-Factor Explainable Financial Health Score, Proactive Insights & Persistent Scheduler, 51 AI Agent tools, AA Provider Abstraction, and Safe PDF Statement support.
 
 Following the Round 0 audit, tasks **`T0.2` (Frontend Build Stabilization)** and **`T0.3` (Backend Runtime Crash & Docker Stabilization)** have been completed and verified:
 
