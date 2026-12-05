@@ -329,6 +329,12 @@ async def delete_workspace_receipt(db: AsyncSession, *, workspace_id: str, recei
     ).scalar_one_or_none()
     if not row:
         return False
+    await db.execute(
+        delete(TransactionCategoryAllocation).where(
+            TransactionCategoryAllocation.workspace_id == workspace_id,
+            TransactionCategoryAllocation.receipt_id == row.id,
+        )
+    )
     await db.delete(row)
     await db.commit()
     return True

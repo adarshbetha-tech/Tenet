@@ -151,12 +151,12 @@ async def compute_explainable_health_score(
             await db.execute(select(BusinessInvoice).where(BusinessInvoice.workspace_id == workspace_id))
         ).scalars().all()
         overdue_receivable_minor = sum(
-            int(inv.total_minor or 0) - int(inv.paid_minor or 0)
+            int(inv.total_amount_minor or 0) - int(inv.paid_amount_minor or 0)
             for inv in invoices
             if inv.invoice_type == "receivable" and inv.status in {"issued", "partial", "overdue"}
         )
         overdue_payable_minor = sum(
-            int(inv.total_minor or 0) - int(inv.paid_minor or 0)
+            int(inv.total_amount_minor or 0) - int(inv.paid_amount_minor or 0)
             for inv in invoices
             if inv.invoice_type == "payable" and inv.status in {"issued", "partial", "overdue"}
         )

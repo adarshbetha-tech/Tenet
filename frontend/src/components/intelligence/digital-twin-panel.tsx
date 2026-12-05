@@ -95,8 +95,8 @@ export function DigitalTwinPanel({ workspaceId, workspaceType }: { workspaceId: 
             className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
           >
             {templates.length > 0 ? (
-              templates.map((t) => (
-                <option key={t.id} value={t.scenario_type}>
+              templates.map((t, idx) => (
+                <option key={t.id || `${t.scenario_type}-${idx}`} value={t.scenario_type}>
                   {t.title}
                 </option>
               ))

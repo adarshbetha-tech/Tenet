@@ -211,7 +211,7 @@ async def generate_proactive_insights(
             inv for inv in invoices if inv.invoice_type == "receivable" and inv.status in {"issued", "partial", "overdue"}
         ]
         if open_receivables:
-            outstanding = sum(int(inv.total_minor or 0) - int(inv.paid_minor or 0) for inv in open_receivables)
+            outstanding = sum(int(inv.total_amount_minor or 0) - int(inv.paid_amount_minor or 0) for inv in open_receivables)
             candidates.append(
                 {
                     "insight_type": "business_open_receivables",

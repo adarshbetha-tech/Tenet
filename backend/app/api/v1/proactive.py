@@ -116,8 +116,7 @@ async def get_background_jobs_status(
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    _ = ctx
-    return {"jobs": await get_scheduler_status(db)}
+    return {"jobs": await get_scheduler_status(db, workspace_id=ctx.workspace.id)}
 
 
 @router.post("/jobs/run")

@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.api.deps import WorkspaceContext, require_linked_parent
-from app.core.money import rupees_to_paise
-from app.models.entities import ParentMinorLink
+from app.core.money import paise_to_rupees, rupees_to_paise
+from app.models.entities import Category, ParentMinorLink, TransactionCategoryAllocation
 from app.schemas.simulation import SimulationPreviewRequest
 from app.services.intelligence.health_score_service import compute_explainable_health_score
 from app.services.parent_minor_policy import assess_minor_spending_risk
@@ -83,7 +83,35 @@ async def get_minor_risk_explanation_tool(db: AsyncSession, ctx: WorkspaceContex
 
 async def get_receipt_allocations_summary_tool(db: AsyncSession, ctx: WorkspaceContext, _args: dict[str, Any]) -> dict[str, Any]:
     receipts = await list_workspace_receipts(db, ctx.workspace.id, limit=10)
-    return {"workspace_id": ctx.workspace.id, "total": len(receipts), "receipts": receipts}
+    allocs = (
+        await db.execute(
+            select(TransactionCategoryAllocation).where(TransactionCategoryAllocation.workspace_id == ctx.workspace.id)
+        )
+    ).scalars().all()
+    cats = (
+        await db.execute(
+            select(Category).where((Category.workspace_id == None) | (Category.workspace_id == ctx.workspace.id))
+        )
+    ).scalars().all()
+    cat_names = {c.id: c.name for c in cats}
+    totals_by_category_minor: dict[str, int] = {}
+    for a in allocs:
+        cname = cat_names.get(a.category_id, "Uncategorized")
+        totals_by_category_minor[cname] = totals_by_category_minor.get(cname, 0) + int(a.amount_minor)
+
+    return {
+        "workspace_id": ctx.workspace.id,
+        "total": len(receipts),
+        "receipts": receipts,
+        "split_allocations_by_category": [
+            {
+                "category_name": cname,
+                "amount_minor": amt,
+                "amount_rupees": paise_to_rupees(amt),
+            }
+            for cname, amt in sorted(totals_by_category_minor.items(), key=lambda x: x[1], reverse=True)
+        ],
+    }
 
 
 async def simulate_business_cashflow_scenario_tool(db: AsyncSession, ctx: WorkspaceContext, args: dict[str, Any]) -> dict[str, Any]:

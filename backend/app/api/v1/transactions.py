@@ -12,7 +12,7 @@ from sqlalchemy.future import select
 from app.api.deps import WorkspaceContext, get_active_workspace_context
 from app.core.money import paise_to_rupees, rupees_to_paise
 from app.db.session import get_db
-from app.models.entities import AuditLog, Category, MerchantRule, Transaction
+from app.models.entities import AuditLog, Category, MerchantRule, Transaction, TransactionCategoryAllocation
 from app.services.categorization.service import (
     categorize_uncategorized_batch,
     classify_with_context,
@@ -819,6 +819,20 @@ async def export_transactions_csv(
     )
     cat_map = {c.id: c.name for c in cat_res.scalars().all()}
 
+    tx_ids = [t.id for t in transactions]
+    alloc_by_tx: dict[str, list[TransactionCategoryAllocation]] = {}
+    if tx_ids:
+        allocs = (
+            await db.execute(
+                select(TransactionCategoryAllocation).where(
+                    TransactionCategoryAllocation.workspace_id == ctx.workspace.id,
+                    TransactionCategoryAllocation.transaction_id.in_(tx_ids),
+                )
+            )
+        ).scalars().all()
+        for a in allocs:
+            alloc_by_tx.setdefault(a.transaction_id, []).append(a)
+
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -839,6 +853,14 @@ async def export_transactions_csv(
     )
 
     for tx in transactions:
+        tx_allocs = alloc_by_tx.get(tx.id)
+        if tx_allocs:
+            cat_label = " | ".join(
+                f"{cat_map.get(a.category_id, 'Uncategorized')} ₹{paise_to_rupees(a.amount_minor):.2f}"
+                for a in tx_allocs
+            )
+        else:
+            cat_label = cat_map.get(tx.category_id, "Uncategorized")
         writer.writerow(
             [
                 tx.id,
@@ -846,7 +868,7 @@ async def export_transactions_csv(
                 tx.payee_merchant,
                 tx.upi_ref or "",
                 tx.vpa or "",
-                cat_map.get(tx.category_id, "Uncategorized"),
+                cat_label,
                 tx.direction,
                 f"{paise_to_rupees(tx.amount_minor):.2f}",
                 tx.amount_minor,
