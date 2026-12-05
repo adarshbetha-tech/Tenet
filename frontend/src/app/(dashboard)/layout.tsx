@@ -75,6 +75,7 @@ export default function DashboardLayout({
         <TopBar
           onToggleSidebar={handleToggleSidebar}
           sidebarOpen={desktopSidebarOpen || mobileOpen}
+          desktopSidebarOpen={desktopSidebarOpen}
         />
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
           {children}
