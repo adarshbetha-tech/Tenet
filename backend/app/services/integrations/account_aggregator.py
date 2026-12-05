@@ -56,6 +56,9 @@ ALL_VALID_ACCOUNT_TYPES = {
     "minor_savings",
     "authorized_linked",
     "business_savings",
+    "joint",
+    "fixed_deposit",
+    "recurring_deposit",
     "other",
 }
 

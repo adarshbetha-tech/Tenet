@@ -74,6 +74,7 @@ class CreateAccountRequest(BaseModel):
     bank_name: str = Field(..., min_length=2, max_length=100)
     account_number_mask: str = Field(..., min_length=4, max_length=50)
     account_type: str = "savings"
+    ownership_type: Optional[str] = Field("personal", max_length=30)
     initial_balance_minor: int = Field(0, ge=0)
     nickname: Optional[str] = Field(None, max_length=100)
     account_holder_name: Optional[str] = Field(None, max_length=150)
@@ -89,6 +90,7 @@ class UpdateAccountRequest(BaseModel):
     bank_name: Optional[str] = Field(None, min_length=2, max_length=100)
     account_number_mask: Optional[str] = Field(None, min_length=4, max_length=50)
     account_type: Optional[str] = Field(None, min_length=2, max_length=50)
+    ownership_type: Optional[str] = Field(None, max_length=30)
     is_active: Optional[bool] = None
 
 
@@ -386,12 +388,17 @@ async def get_workspace_detail(
 @router.get("/{ws_id}/accounts")
 async def list_workspace_accounts(
     include_archived: bool = Query(default=False),
+    data_scope: Optional[str] = Query(default=None),
     ctx: WorkspaceContext = Depends(get_path_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(Account).where(Account.workspace_id == ctx.workspace.id)
     if not include_archived:
         stmt = stmt.where(Account.is_active == True)
+    if data_scope == "real":
+        stmt = stmt.where(Account.is_demo == False)
+    elif data_scope == "demo":
+        stmt = stmt.where(Account.is_demo == True)
     stmt = stmt.order_by(Account.created_at.asc())
     accs = (await db.execute(stmt)).scalars().all()
     return [serialize_account(a) for a in accs]
@@ -411,6 +418,12 @@ async def create_workspace_account(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unsupported account_type '{req.account_type}'.",
         )
+    clean_ownership = (req.ownership_type or "personal").strip().lower()
+    if clean_ownership not in {"personal", "family", "joint"}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unsupported ownership_type '{req.ownership_type}'.",
+        )
     masked_num = mask_account_number(req.account_number_mask)
     try:
         status_code, body, replayed = await create_account_with_opening_ledger(
@@ -421,6 +434,7 @@ async def create_workspace_account(
             bank_name=req.bank_name,
             account_number_mask=masked_num,
             account_type=clean_type,
+            ownership_type=clean_ownership,
             initial_balance_minor=req.initial_balance_minor,
             nickname=req.nickname,
             account_holder_name=req.account_holder_name,
@@ -484,7 +498,12 @@ async def update_workspace_account(
     if req.account_number_mask is not None:
         acc.account_number_mask = req.account_number_mask.strip()
     if req.account_type is not None:
-        acc.account_type = req.account_type.strip()
+        acc.account_type = req.account_type.strip().lower()
+    if req.ownership_type is not None:
+        clean_own = req.ownership_type.strip().lower()
+        if clean_own not in {"personal", "family", "joint"}:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid ownership_type.")
+        acc.ownership_type = clean_own
     if req.is_active is not None:
         if not req.is_active and acc.available_balance_minor != acc.posted_balance_minor:
             raise HTTPException(

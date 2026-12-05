@@ -1,27 +1,48 @@
-# FinSight v2.0 — Hackathon Demonstration Guide
+# FinSight v2.0 — Final Hackathon Demonstration Guide
 
-> **Safety Notice:** All accounts, balances, receipts, Account Aggregator consents, and payment approval workflows in this guide use **synthetic demonstration data only**. Real bank feeds (`AA_PROVIDER=licensed_disabled` option) and live payment rails are disabled. Twilio SMS OTP is reserved strictly for user authentication.
+> **Integration & Safety Boundaries:**
+> - **Live AI Integration:** Gemini API (`models/gemini-3.5-flash-lite`) for AI Assistant orchestration and optional consent-gated multimodal receipt extraction (with deterministic fallback).
+> - **Live OTP Authentication:** Twilio Verify 6-digit SMS OTP (`OTP_DAILY_SMS_LIMIT=20` dev / `5` prod, `OTP_MAX_ATTEMPTS=5`, `OTP_RESEND_COOLDOWN_SECONDS=60`, `OTP_EXPIRY_SECONDS=600`).
+> - **Simulated Financial Transactions & Synthetic Bank Data:** All balances, Account Aggregator consents (`AA_PROVIDER=sandbox`), and parent-minor payment approvals use synthetic demo data only; no real bank rails or money transfers occur.
+> - **Actual Financial Calculations:** All balances, P&L, budgets, Digital Twin projections, and Financial Health scores are computed deterministically in Python/SQL using exact integer paise (`amount_minor`).
 
-## 1. Development-Only Demo Access
-In local development (`ENVIRONMENT=development`), you can obtain an authorized session for any of the 4 seeded synthetic workspaces via:
-```powershell
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/auth/dev-demo-login" `
-  -ContentType "application/json" `
-  -Body '{"workspace_type":"personal"}'
-```
-Supported `workspace_type` values: `personal`, `minor`, `parent`, `business`.
-*(Strictly rejected with HTTP `403` when `ENVIRONMENT=production`, and never accepts arbitrary emails, user IDs, or phone numbers.)*
+## 1. FinSight Landing Page & Authentication (`/`, `/login`, `/register`)
+- Visit `/` for the FinSight landing page ("Clear Control Over Every Rupee").
+- **Existing User (`/login`):** Mobile number only (`+91`), real Twilio SMS OTP verification.
+- **New User (`/register`):** Full Name + unused eligible `+91` mobile number, real Twilio SMS OTP verification, followed by 7-step onboarding.
+- **Local Dev Demo Access:** `POST /api/v1/auth/dev-demo-login` (`{"workspace_type": "personal|minor|parent|business"}`) is restricted to synthetic demo accounts and blocked with HTTP `403` in production.
 
-## 2. Personal Workspace Walkthrough
-1. **Financial Digital Twin (`/forecasts`):** Select `One-time purchase`, set horizon `90` days, enter `₹8,000`, and click **Simulate**. Observe the baseline vs. alternative projection, runway impact, and confirm account balances remain unchanged.
-2. **Receipt Intelligence & Split Expenses (`/import`):** Upload a synthetic JPEG/PNG/PDF receipt (e.g., `₹500` split into `Stationery ₹200` + `Food ₹300`), opt into Gemini Vision extraction (or use deterministic fallback), match to the `₹500` transaction, and confirm. Analytics and budgets update without double-counting.
-3. **Explainable Health Score & Proactive Insights (`/insights`):** Inspect the 7-factor weighted health score, data coverage %, improvement actions, and resolve/dismiss proactive alerts.
-4. **AI Assistant (`/assistant`):** Ask *"What happens if I spend ₹8,000 today?"* or *"Why is my financial health score low?"*.
+## 2. Personal Spending Analysis (`/dashboard`, `/expense-analysis`, `/budgets`)
+- Inspect integer-paise category breakdowns, budget utilization thresholds, and anomaly flags.
 
-## 3. Minor & Parent Workspace Walkthrough (Two Sessions)
-1. **Minor (`/minor`):** Submit simulated payments of `₹2,999` and `₹3,000` (allowed immediately when within daily/monthly limits), then submit `₹3,500` (`> ₹3,000` threshold -> `pending_approval` with reserved hold).
-2. **Parent (`/parent/approvals`):** Observe the immediate real-time notification, click **Explain Risk Score** to inspect policy vs. behavioral anomaly evidence, then **Approve** or **Reject** to verify settlement vs. hold release.
+## 3. Financial Digital Twin — ₹8,000 Purchase Simulation (`/forecasts`)
+- Select `One-time purchase`, horizon `90` days, enter `₹8,000`, and click **Simulate**.
+- **Backend (`app/services/simulation/`):** Read-only EWMA projection + risk analysis + Monte Carlo bands; zero mutation to `accounts` or `ledger_entries`.
 
-## 4. Business Workspace Walkthrough
-1. **Cash Flow & Digital Twin (`/business/cash-flow`):** Run `Delayed customer payment` and `Supplier cost increase` simulations without mutating ledger balances.
-2. **Overview, P&L, Invoices, Inventory (`/business`, `/business/invoices`, `/business/inventory`):** Inspect accrual vs. cash P&L, AR/AP aging, and stock valuation.
+## 4. Minor ₹3,500 Simulated Payment (`/minor`)
+- With parental approval threshold at `₹3,000`, `₹2,999` and `₹3,000` settle immediately; `₹3,500` creates a `pending_approval` hold (`available_balance_minor` reserved, `posted_balance_minor` unchanged).
+
+## 5. Parent Real-Time Notification & Explainable Approval (`/parent/approvals`)
+- Parent receives an instant WebSocket notification without refreshing.
+- Click **Explain Risk Score** (`GET /api/v1/workspaces/{ws_id}/parent/minors/{minor_ws_id}/risk-assessment`) to inspect triggered hard rules (`APPROVAL_THRESHOLD_EXCEEDED`) and behavioral signals (`NEW_MERCHANT`, velocity, odd-hour).
+- **Approve** settles the hold; **Reject** releases the reserved funds back to the minor's available balance.
+
+## 6. Synthetic ₹500 Receipt Extraction (`/import`)
+- Upload a synthetic receipt (`Notebook ₹120`, `Pen ₹80`, `Sandwich ₹150`, `Juice ₹100`, `Snacks ₹50`, `Total ₹500`) with AI consent (`POST /api/v1/receipts/upload`).
+- **Backend (`app/services/receipts/`):** Magic-byte + Pillow/pdfplumber validation, Gemini multimodal extraction with prompt-injection isolation, and deterministic fallback.
+
+## 7. Stationery ₹200 & Food ₹300 Category Allocations (`/import`)
+- Match to the `₹500` transaction and confirm `Stationery ₹200` + `Food ₹300` (`TransactionCategoryAllocation`).
+- Analytics, budgets, and CSV exports (`GET /api/v1/transactions/export`) reflect the split with **zero double-counting**.
+
+## 8. Financial Health Score (`/insights`)
+- Deterministic 7-factor Personal/Parent model, Minor wellness model, and Business cash-vs-accrual model (`GET /api/v1/insights/health-score`) with `data_coverage_pct` and persisted `FinancialHealthSnapshot` history.
+
+## 9. Automatic Proactive Financial Insights (`/insights`)
+- Lightweight database-locked scheduler (`BackgroundJobState` + FastAPI `lifespan`, no Redis/Celery) generates deduplicated `ProactiveInsight` alerts with `Dismiss` / `Resolve` controls.
+
+## 10. Business Cash-Flow Scenario (`/business/cash-flow`)
+- Run `Delayed customer payment` and `Supplier cost increase` simulations alongside accrual vs. cash P&L (`/business/profit-loss`) and GST invoices (`/business/invoices`).
+
+## 11. Gemini AI Assistant (`/assistant`)
+- **10 specialized agents, 51 read-only workspace-authorized tools** (`app/services/ai/tool_registry.py`): ask *"What happens if I spend ₹8,000 today?"*, *"Why is my financial health score low?"*, *"Why was my child's ₹3,500 payment flagged?"*, or *"What happens if my customers pay late?"*.

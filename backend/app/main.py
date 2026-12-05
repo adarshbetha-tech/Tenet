@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1.assistant import router as assistant_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.banking import router as banking_router
 from app.api.v1.budgets import router as budgets_router
 from app.api.v1.business import router as business_router
 from app.api.v1.categories import router as categories_router
@@ -65,6 +66,7 @@ app.add_middleware(
 
 # Include v1 Routers
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(banking_router, prefix="/api/v1")
 app.include_router(workspaces_router, prefix="/api/v1")
 app.include_router(ledger_router, prefix="/api/v1")
 app.include_router(ingest_router, prefix="/api/v1")

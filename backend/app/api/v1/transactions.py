@@ -8,11 +8,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import WorkspaceContext, get_active_workspace_context
 from app.core.money import paise_to_rupees, rupees_to_paise
 from app.db.session import get_db
-from app.models.entities import AuditLog, Category, MerchantRule, Transaction, TransactionCategoryAllocation
+from app.models.entities import Account, AuditLog, Category, MerchantRule, Transaction, TransactionCategoryAllocation
 from app.services.categorization.service import (
     categorize_uncategorized_batch,
     classify_with_context,
@@ -122,6 +123,9 @@ async def get_transactions(
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
     account_id: Optional[str] = Query(None),
+    account_type: Optional[str] = Query(None),
+    ownership_type: Optional[str] = Query(None),
+    sort_by: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     category_id: Optional[str] = Query(None),
     merchant: Optional[str] = Query(None),
@@ -147,14 +151,34 @@ async def get_transactions(
 
     if account_id:
         query = query.where(Transaction.account_id == account_id)
+    if account_type:
+        atype = account_type.strip().lower()
+        query = query.where(
+            Transaction.account_id.in_(
+                select(Account.id).where(Account.workspace_id == ctx.workspace.id, Account.account_type == atype)
+            )
+        )
+    if ownership_type:
+        own = ownership_type.strip().lower()
+        query = query.where(
+            Transaction.account_id.in_(
+                select(Account.id).where(Account.workspace_id == ctx.workspace.id, Account.ownership_type == own)
+            )
+        )
 
     if search:
         s = f"%{search.strip()}%"
+        matching_acc_ids = select(Account.id).where(
+            Account.workspace_id == ctx.workspace.id,
+            (Account.account_number_mask.ilike(s)) | (Account.account_name.ilike(s)) | (Account.bank_name.ilike(s)),
+        )
         query = query.where(
             (Transaction.payee_merchant.ilike(s))
             | (Transaction.vpa.ilike(s))
             | (Transaction.description.ilike(s))
             | (Transaction.upi_ref.ilike(s))
+            | (Transaction.notes.ilike(s))
+            | (Transaction.account_id.in_(matching_acc_ids))
         )
 
     if category_id:
@@ -196,8 +220,25 @@ async def get_transactions(
     count_query = select(func.count()).select_from(query.subquery())
     total_count = (await db.execute(count_query)).scalar() or 0
 
+    all_filtered = (await db.execute(query)).scalars().all()
+    total_debit_minor = sum(int(t.amount_minor) for t in all_filtered if t.direction == "debit")
+    total_credit_minor = sum(int(t.amount_minor) for t in all_filtered if t.direction == "credit")
+
+    order_clauses = [Transaction.date.desc(), Transaction.created_at.desc()]
+    if sort_by == "amount_desc":
+        order_clauses = [Transaction.amount_minor.desc(), Transaction.date.desc()]
+    elif sort_by == "amount_asc":
+        order_clauses = [Transaction.amount_minor.asc(), Transaction.date.desc()]
+    elif sort_by == "date_asc":
+        order_clauses = [Transaction.date.asc(), Transaction.created_at.asc()]
+
     offset = (page - 1) * limit
-    paged_query = query.order_by(Transaction.date.desc(), Transaction.created_at.desc()).offset(offset).limit(limit)
+    paged_query = (
+        query.options(selectinload(Transaction.account))
+        .order_by(*order_clauses)
+        .offset(offset)
+        .limit(limit)
+    )
     transactions = (await db.execute(paged_query)).scalars().all()
 
     cat_res = await db.execute(
@@ -215,6 +256,18 @@ async def get_transactions(
                 "id": tx.id,
                 "workspace_id": tx.workspace_id,
                 "account_id": tx.account_id,
+                "account": (
+                    {
+                        "id": tx.account.id,
+                        "account_name": tx.account.account_name,
+                        "bank_name": tx.account.bank_name,
+                        "account_number_mask": tx.account.account_number_mask,
+                        "account_type": tx.account.account_type,
+                        "ownership_type": getattr(tx.account, "ownership_type", "personal"),
+                    }
+                    if tx.account is not None
+                    else None
+                ),
                 "raw_ingest_id": tx.raw_ingest_id,
                 "date": tx.date.isoformat(),
                 "amount_minor": tx.amount_minor,
@@ -267,6 +320,10 @@ async def get_transactions(
         "items": items,
         "total": total_count,
         "page": page,
+        "summary": {
+            "total_debit_minor": total_debit_minor,
+            "total_credit_minor": total_credit_minor,
+        },
         "limit": limit,
         "pages": (total_count + limit - 1) // limit if limit > 0 else 1,
     }
@@ -793,14 +850,34 @@ async def split_transaction(
 async def export_transactions_csv(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
+    account_id: Optional[str] = Query(None),
+    account_type: Optional[str] = Query(None),
+    ownership_type: Optional[str] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
         select(Transaction)
+        .options(selectinload(Transaction.account))
         .where(Transaction.workspace_id == ctx.workspace.id, Transaction.is_deleted == False)
         .order_by(Transaction.date.desc())
     )
+    if account_id:
+        query = query.where(Transaction.account_id == account_id)
+    if account_type:
+        atype = account_type.strip().lower()
+        query = query.where(
+            Transaction.account_id.in_(
+                select(Account.id).where(Account.workspace_id == ctx.workspace.id, Account.account_type == atype)
+            )
+        )
+    if ownership_type:
+        own = ownership_type.strip().lower()
+        query = query.where(
+            Transaction.account_id.in_(
+                select(Account.id).where(Account.workspace_id == ctx.workspace.id, Account.ownership_type == own)
+            )
+        )
 
     if start_date:
         try:
@@ -849,6 +926,11 @@ async def export_transactions_csv(
             "Source",
             "Status",
             "Notes",
+            "Account Name",
+            "Bank Name",
+            "Account Mask",
+            "Account Type",
+            "Ownership",
         ]
     )
 
@@ -861,6 +943,7 @@ async def export_transactions_csv(
             )
         else:
             cat_label = cat_map.get(tx.category_id, "Uncategorized")
+        acc = tx.account
         writer.writerow(
             [
                 tx.id,
@@ -875,6 +958,11 @@ async def export_transactions_csv(
                 tx.source,
                 tx.status,
                 tx.notes or "",
+                acc.account_name if acc else "",
+                acc.bank_name if acc else "",
+                acc.account_number_mask if acc else "",
+                acc.account_type if acc else "",
+                getattr(acc, "ownership_type", "personal") if acc else "",
             ]
         )
 

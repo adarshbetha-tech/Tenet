@@ -53,6 +53,7 @@ class User(Base):
     is_totp_enabled = Column(Boolean, default=False, nullable=False)
     phone_number = Column(String(20), nullable=True, index=True)
     phone_verified_at = Column(DateTime(timezone=True), nullable=True)
+    onboarding_completed_at = Column(DateTime(timezone=True), nullable=True)
     onboarding_status = Column(String(30), default="completed", nullable=False)
     onboarding_step = Column(Integer, default=7, nullable=False)
     onboarding_metadata = Column(JSON, nullable=True)
@@ -196,6 +197,12 @@ class ParentMinorLink(Base):
 
 class Account(Base):
     __tablename__ = "accounts"
+    __table_args__ = (
+        CheckConstraint(
+            "ownership_type IN ('personal', 'family', 'joint')",
+            name="ck_account_ownership_type",
+        ),
+    )
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
     workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -204,10 +211,14 @@ class Account(Base):
     account_number_mask = Column(String(50), nullable=False)
     bank_name = Column(String(100), nullable=False)
     account_type = Column(String(50), default="savings", nullable=False)
+    ownership_type = Column(String(30), default="personal", nullable=False, index=True)
     available_balance_minor = Column(BigInteger, default=0, nullable=False)
     posted_balance_minor = Column(BigInteger, default=0, nullable=False)
     currency = Column(String(10), default="INR", nullable=False)
     is_simulated = Column(Boolean, default=True, nullable=False)
+    is_demo = Column(Boolean, default=False, nullable=False, index=True)
+    integration_provider = Column(String(50), nullable=True)
+    external_account_ref = Column(String(120), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     nickname = Column(String(100), nullable=True)
     account_holder_name = Column(String(150), nullable=True)
@@ -1308,3 +1319,55 @@ class NotificationPreference(Base):
     quiet_hours_end = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class FamilySharedExpense(Base):
+    __tablename__ = "family_shared_expenses"
+    __table_args__ = (
+        CheckConstraint("total_amount_minor > 0", name="ck_fam_shared_exp_positive"),
+        CheckConstraint("split_mode IN ('equal', 'custom', 'percentage')", name="ck_fam_shared_split_mode"),
+        CheckConstraint("status IN ('active', 'settled')", name="ck_fam_shared_status"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    family_id = Column(String(36), ForeignKey("families.id", ondelete="SET NULL"), nullable=True)
+    account_id = Column(String(36), ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True)
+    paid_by_user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    paid_by_name = Column(String(150), nullable=False)
+    title = Column(String(200), nullable=False)
+    category_name = Column(String(100), default="Household", nullable=False)
+    total_amount_minor = Column(BigInteger, nullable=False)
+    split_mode = Column(String(20), default="equal", nullable=False)
+    expense_date = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    notes = Column(String(255), nullable=True)
+    status = Column(String(20), default="active", nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    contributions = relationship("FamilyContribution", back_populates="shared_expense", cascade="all, delete-orphan")
+
+
+class FamilyContribution(Base):
+    __tablename__ = "family_contributions"
+    __table_args__ = (
+        CheckConstraint("target_share_minor >= 0", name="ck_fam_contrib_target_non_neg"),
+        CheckConstraint("contributed_minor >= 0", name="ck_fam_contrib_paid_non_neg"),
+        CheckConstraint("status IN ('pending', 'partial', 'settled')", name="ck_fam_contrib_status"),
+    )
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id = Column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    shared_expense_id = Column(String(36), ForeignKey("family_shared_expenses.id", ondelete="CASCADE"), nullable=True, index=True)
+    member_user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    member_name = Column(String(150), nullable=False)
+    member_role = Column(String(40), default="member", nullable=False)
+    target_share_minor = Column(BigInteger, default=0, nullable=False)
+    contributed_minor = Column(BigInteger, default=0, nullable=False)
+    status = Column(String(20), default="pending", nullable=False)
+    contributed_at = Column(DateTime(timezone=True), nullable=True)
+    notes = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    shared_expense = relationship("FamilySharedExpense", back_populates="contributions")

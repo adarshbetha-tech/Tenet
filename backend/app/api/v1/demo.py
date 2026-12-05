@@ -243,6 +243,7 @@ async def seed_full_demo_dataset(
 
     return {
         "success": True,
+        "is_demo": True,
         "workspace_id": ws.id,
         "message": f"Successfully seeded synthetic demo data! Inserted {inserted_count} transactions.",
     }
