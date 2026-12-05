@@ -127,7 +127,7 @@ export function TopBar({
         if (closed) return;
 
         const configuredOrigin = process.env.NEXT_PUBLIC_WS_URL;
-        const defaultOrigin = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname}:8002`;
+        const defaultOrigin = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.hostname}:8000`;
         const wsOrigin = (configuredOrigin || defaultOrigin).replace(/\/$/, "");
         const lastId = notificationsRef.current[0]?.id;
         const sinceQs = lastId ? `&since_id=${encodeURIComponent(lastId)}` : "";
