@@ -197,7 +197,7 @@ export default function ParentApprovalsPage() {
               {req.status === "pending" && (
                 <div className="pt-3 border-t border-border flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <Input
-                    placeholder="Optional note to minor (e.g., Approved for school books)"
+                    placeholder="Enter optional note for minor"
                     value={notes[req.id] || ""}
                     onChange={(e) => setNotes((prev) => ({ ...prev, [req.id]: e.target.value }))}
                     className="h-9 text-xs flex-1"

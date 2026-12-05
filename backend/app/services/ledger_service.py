@@ -28,6 +28,7 @@ from app.models.entities import (
     RawIngest,
     Transaction,
     Workspace,
+    User,
 )
 from app.services.anomaly.service import evaluate_and_record_transaction_anomaly
 from app.services.categorization.service import (
@@ -81,12 +82,17 @@ def serialize_account(acc: Account) -> dict[str, Any]:
         "bank_name": acc.bank_name,
         "account_number_mask": acc.account_number_mask,
         "account_type": acc.account_type,
+        "ownership_type": getattr(acc, "ownership_type", "personal") or "personal",
         "available_balance_minor": acc.available_balance_minor,
         "posted_balance_minor": acc.posted_balance_minor,
         "balance": paise_to_rupees(acc.posted_balance_minor),
         "available_balance": paise_to_rupees(acc.available_balance_minor),
         "currency": acc.currency,
         "is_simulated": acc.is_simulated,
+        "is_demo": bool(getattr(acc, "is_demo", False)),
+        "integration_provider": getattr(acc, "integration_provider", None),
+        "external_account_ref": getattr(acc, "external_account_ref", None),
+        "last_synced_at": acc.last_synced_at.isoformat() if getattr(acc, "last_synced_at", None) else None,
         "is_active": acc.is_active,
         "created_at": acc.created_at.isoformat() if acc.created_at else None,
         "updated_at": acc.updated_at.isoformat() if acc.updated_at else None,
@@ -387,25 +393,38 @@ async def _apply_atomic_balance_delta(
 async def create_account_with_opening_ledger(
     db: AsyncSession,
     *,
-    workspace: Workspace,
+    workspace: Optional[Workspace] = None,
+    workspace_id: Optional[str] = None,
+    currency: Optional[str] = None,
     user_id: str,
     account_name: str,
     bank_name: str,
     account_number_mask: str,
     account_type: str,
     initial_balance_minor: int,
+    ownership_type: str = "personal",
+    is_demo: bool = False,
+    is_simulated: bool = True,
+    integration_provider: Optional[str] = "manual",
+    external_account_ref: Optional[str] = None,
+    mark_onboarding_complete: bool = False,
     idempotency_key: Optional[str] = None,
 ) -> tuple[int, dict[str, Any], bool]:
     # Capture immutable primitives before _run_atomic may rollback expired session state
-    ws_id = workspace.id
-    ws_currency = workspace.currency
+    ws_id = workspace_id or (workspace.id if workspace is not None else "")
+    ws_currency = currency or (workspace.currency if workspace is not None else "INR")
 
     payload = {
         "account_name": account_name.strip(),
         "bank_name": bank_name.strip(),
         "account_number_mask": account_number_mask.strip(),
         "account_type": account_type.strip(),
+        "ownership_type": (ownership_type or "personal").strip().lower(),
         "initial_balance_minor": int(initial_balance_minor),
+        "is_demo": bool(is_demo),
+        "is_simulated": bool(is_simulated),
+        "integration_provider": integration_provider,
+        "external_account_ref": external_account_ref,
     }
     req_hash = canonical_request_hash(payload) if idempotency_key else None
 
@@ -419,10 +438,15 @@ async def create_account_with_opening_ledger(
             bank_name=payload["bank_name"],
             account_number_mask=payload["account_number_mask"],
             account_type=payload["account_type"],
+            ownership_type=payload["ownership_type"],
             available_balance_minor=payload["initial_balance_minor"],
             posted_balance_minor=payload["initial_balance_minor"],
             currency=ws_currency,
-            is_simulated=True,
+            is_simulated=payload["is_simulated"],
+            is_demo=payload["is_demo"],
+            integration_provider=payload["integration_provider"],
+            external_account_ref=payload["external_account_ref"],
+            last_synced_at=now if payload["integration_provider"] else None,
             is_active=True,
             created_at=now,
             updated_at=now,
@@ -456,11 +480,19 @@ async def create_account_with_opening_ledger(
                     "account_name": acc.account_name,
                     "bank_name": acc.bank_name,
                     "account_type": acc.account_type,
+                    "ownership_type": acc.ownership_type,
+                    "is_demo": acc.is_demo,
                     "initial_balance_minor": payload["initial_balance_minor"],
                     "currency": acc.currency,
                 },
             )
         )
+        if mark_onboarding_complete:
+            await db.execute(
+                update(User)
+                .where(User.id == user_id, User.onboarding_completed_at.is_(None))
+                .values(onboarding_completed_at=now)
+            )
         return 201, serialize_account(acc)
 
     return await _run_atomic(

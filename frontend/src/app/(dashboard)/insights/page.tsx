@@ -235,7 +235,7 @@ export default function InsightsPage() {
               ) : (
                 <div className="space-y-2.5">
                   {recs.slice(0, 4).map((r) => (
-                    <div key={r.id} className="rounded-xl border border-border p-3 space-y-1 text-xs">
+                    <div key={r.id} className="rounded-xl border border-border p-3 space-y-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold">{r.title}</span>
                         <Badge variant={r.severity === "high" ? "destructive" : "outline"} className="text-[10px]">
@@ -243,6 +243,9 @@ export default function InsightsPage() {
                         </Badge>
                       </div>
                       <p className="text-muted-foreground">{r.description}</p>
+                      <p className="text-[11px] font-mono text-muted-foreground border-t border-border/60 pt-1">
+                        Evidence: {r.rationale}
+                      </p>
                     </div>
                   ))}
                 </div>

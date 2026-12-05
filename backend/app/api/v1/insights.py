@@ -1,3 +1,4 @@
+from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,10 +22,14 @@ router = APIRouter(prefix="/insights", tags=["Insights & Forecast"])
 
 @router.get("/recurring")
 async def get_recurring_items(
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    transactions, _, _ = await load_settled_workspace_transactions(db, ctx.workspace.id)
+    transactions, _, _ = await load_settled_workspace_transactions(
+        db, ctx.workspace.id, ownership_type=ownership_type, data_scope=data_scope
+    )
     tx_dicts = [
         {
             "id": t.id,
@@ -57,10 +62,14 @@ async def get_cashflow_forecast(
 @router.get("/anomalies")
 async def get_workspace_anomalies(
     lookback_days: int = Query(30, ge=1, le=365),
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    txs, cat_map, _ = await load_settled_workspace_transactions(db, ctx.workspace.id)
+    txs, cat_map, _ = await load_settled_workspace_transactions(
+        db, ctx.workspace.id, ownership_type=ownership_type, data_scope=data_scope
+    )
     items = detect_workspace_anomalies(txs, cat_map, lookback_days=lookback_days)
     return {
         "workspace_id": ctx.workspace.id,
@@ -73,15 +82,23 @@ async def get_workspace_anomalies(
 @router.get("/recommendations")
 @router.get("/feed")
 async def get_insights_feed(
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    return await generate_workspace_recommendations(db, ctx.workspace.id)
+    return await generate_workspace_recommendations(
+        db, ctx.workspace.id, ownership_type=ownership_type, data_scope=data_scope
+    )
 
 
 @router.get("/health-score")
 async def get_insights_health_score(
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    return await compute_financial_health_score(db, ctx.workspace.id)
+    return await compute_financial_health_score(
+        db, ctx.workspace.id, ownership_type=ownership_type, data_scope=data_scope
+    )

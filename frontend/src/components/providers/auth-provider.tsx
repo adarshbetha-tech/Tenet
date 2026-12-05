@@ -17,6 +17,9 @@ interface AuthContextValue {
   workspaces: WorkspaceSummary[];
   accounts: WorkspaceAccount[];
   activeWorkspace: WorkspaceSummary | null;
+  needsOnboarding: boolean;
+  hasDemoAccounts: boolean;
+  hasRealAccounts: boolean;
   error: string | null;
   refreshSession: () => Promise<void>;
   switchWorkspace: (workspaceId: string, navigateToDashboard?: boolean) => Promise<WorkspaceSummary>;
@@ -32,6 +35,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [workspaces, setWorkspaces] = React.useState<WorkspaceSummary[]>([]);
   const [accounts, setAccounts] = React.useState<WorkspaceAccount[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = React.useState<string | null>(null);
+  const [needsOnboarding, setNeedsOnboarding] = React.useState(false);
+  const [hasDemoAccounts, setHasDemoAccounts] = React.useState(false);
+  const [hasRealAccounts, setHasRealAccounts] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const clearClientState = React.useCallback(() => {
@@ -39,6 +45,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setWorkspaces([]);
     setAccounts([]);
     setActiveWorkspaceId(null);
+    setNeedsOnboarding(false);
+    setHasDemoAccounts(false);
+    setHasRealAccounts(false);
     setStatus("unauthenticated");
   }, []);
 
@@ -54,6 +63,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setWorkspaces(data.workspaces || []);
       setAccounts(data.accounts || []);
       setActiveWorkspaceId(data.activeWorkspaceId || data.workspaces?.[0]?.id || null);
+      setNeedsOnboarding(Boolean(data.needsOnboarding));
+      setHasDemoAccounts(Boolean(data.hasDemoAccounts));
+      setHasRealAccounts(Boolean(data.hasRealAccounts));
       setStatus("authenticated");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -109,6 +121,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         workspaces,
         accounts,
         activeWorkspace,
+        needsOnboarding,
+        hasDemoAccounts,
+        hasRealAccounts,
         error,
         refreshSession,
         switchWorkspace,

@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { AnimatedHeaderNav } from "@/components/layout/animated-header-nav";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SafeCubesBackground } from "@/components/ui/safe-cubes-bg";
@@ -105,45 +106,37 @@ export default function HomePage() {
             </span>
           </Link>
 
-          {/* Same-page smooth navigation */}
-          <nav
-            aria-label="Landing Sections"
-            className="hidden md:flex items-center gap-1 rounded-xl border border-border/80 bg-card/70 p-1"
-          >
-            <a
-              href="#what-we-solve"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection("what-we-solve");
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-            >
-              <Target className="h-3.5 w-3.5 text-primary" />
-              <span>What We Solve</span>
-            </a>
-            <a
-              href="#workspaces"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection("workspaces");
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-            >
-              <Layers className="h-3.5 w-3.5 text-primary" />
-              <span>Workspaces</span>
-            </a>
-            <a
-              href="#about-us"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection("about-us");
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
-            >
-              <Info className="h-3.5 w-3.5 text-primary" />
-              <span>About Us</span>
-            </a>
-          </nav>
+          {/* Uniform Animated Header Navigation */}
+          <AnimatedHeaderNav
+            ariaLabel="Landing Sections"
+            className="hidden md:flex"
+            items={[
+              {
+                label: "What We Solve",
+                href: "#what-we-solve",
+                onClick: (e) => {
+                  e.preventDefault();
+                  scrollToSection("what-we-solve");
+                },
+              },
+              {
+                label: "Workspaces",
+                href: "#workspaces",
+                onClick: (e) => {
+                  e.preventDefault();
+                  scrollToSection("workspaces");
+                },
+              },
+              {
+                label: "About Us",
+                href: "#about-us",
+                onClick: (e) => {
+                  e.preventDefault();
+                  scrollToSection("about-us");
+                },
+              },
+            ]}
+          />
 
           {/* Right Auth Actions */}
           <div className="hidden md:flex items-center space-x-2.5 shrink-0">

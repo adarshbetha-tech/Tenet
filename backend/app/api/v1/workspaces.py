@@ -26,6 +26,7 @@ from app.models.entities import (
     Workspace,
     WorkspaceMembership,
 )
+from app.services.banking.provider import normalize_account_type, normalize_ownership_type
 from app.services.ledger_service import (
     LedgerServiceError,
     create_account_with_opening_ledger,
@@ -53,7 +54,11 @@ class CreateAccountRequest(BaseModel):
     bank_name: str = Field(..., min_length=2, max_length=100)
     account_number_mask: str = Field(..., min_length=4, max_length=50)
     account_type: str = "savings"
+    ownership_type: str = "personal"
     initial_balance_minor: int = Field(0, ge=0)
+    is_demo: bool = False
+    integration_provider: Optional[str] = "manual"
+    external_account_ref: Optional[str] = None
 
 
 class UpdateAccountRequest(BaseModel):
@@ -63,6 +68,7 @@ class UpdateAccountRequest(BaseModel):
     bank_name: Optional[str] = Field(None, min_length=2, max_length=100)
     account_number_mask: Optional[str] = Field(None, min_length=4, max_length=50)
     account_type: Optional[str] = Field(None, min_length=2, max_length=50)
+    ownership_type: Optional[str] = Field(None, min_length=2, max_length=30)
     is_active: Optional[bool] = None
 
 
@@ -222,12 +228,20 @@ async def get_workspace_detail(
 @router.get("/{ws_id}/accounts")
 async def list_workspace_accounts(
     include_archived: bool = Query(default=False),
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(default=None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(default=None),
     ctx: WorkspaceContext = Depends(get_path_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(Account).where(Account.workspace_id == ctx.workspace.id)
     if not include_archived:
         stmt = stmt.where(Account.is_active == True)
+    if ownership_type and ownership_type != "all":
+        stmt = stmt.where(Account.ownership_type == ownership_type)
+    if data_scope == "real":
+        stmt = stmt.where(Account.is_demo == False)
+    elif data_scope == "demo":
+        stmt = stmt.where(Account.is_demo == True)
     stmt = stmt.order_by(Account.created_at.asc())
     accs = (await db.execute(stmt)).scalars().all()
     return [serialize_account(a) for a in accs]
@@ -240,6 +254,12 @@ async def create_workspace_account(
     ctx: WorkspaceContext = Depends(require_workspace_role({"owner", "parent_guardian", "business_manager"})),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        acc_type = normalize_account_type(req.account_type)
+        own_type = normalize_ownership_type(req.ownership_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
     clean_key = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
     try:
         status_code, body, replayed = await create_account_with_opening_ledger(
@@ -249,8 +269,13 @@ async def create_workspace_account(
             account_name=req.account_name,
             bank_name=req.bank_name,
             account_number_mask=req.account_number_mask,
-            account_type=req.account_type,
+            account_type=acc_type,
+            ownership_type=own_type,
             initial_balance_minor=req.initial_balance_minor,
+            is_demo=req.is_demo,
+            integration_provider=req.integration_provider or "manual",
+            external_account_ref=req.external_account_ref,
+            mark_onboarding_complete=not req.is_demo,
             idempotency_key=clean_key,
         )
     except LedgerServiceError as exc:
@@ -299,6 +324,7 @@ async def update_workspace_account(
         "bank_name": acc.bank_name,
         "account_number_mask": acc.account_number_mask,
         "account_type": acc.account_type,
+        "ownership_type": acc.ownership_type,
         "is_active": acc.is_active,
     }
     if req.account_name is not None:
@@ -308,7 +334,15 @@ async def update_workspace_account(
     if req.account_number_mask is not None:
         acc.account_number_mask = req.account_number_mask.strip()
     if req.account_type is not None:
-        acc.account_type = req.account_type.strip()
+        try:
+            acc.account_type = normalize_account_type(req.account_type)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    if req.ownership_type is not None:
+        try:
+            acc.ownership_type = normalize_ownership_type(req.ownership_type)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     if req.is_active is not None:
         if not req.is_active and acc.available_balance_minor != acc.posted_balance_minor:
             raise HTTPException(
@@ -323,6 +357,7 @@ async def update_workspace_account(
         "bank_name": acc.bank_name,
         "account_number_mask": acc.account_number_mask,
         "account_type": acc.account_type,
+        "ownership_type": acc.ownership_type,
         "is_active": acc.is_active,
     }
     db.add(

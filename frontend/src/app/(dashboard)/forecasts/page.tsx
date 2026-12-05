@@ -20,6 +20,12 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceRestrictedCard } from "@/components/workspace/workspace-guard";
 import { analyticsApi, ApiError, type ForecastResponse } from "@/lib/api";
+import {
+  RECHARTS_AXIS_STROKE,
+  RECHARTS_GRID_STROKE,
+  RECHARTS_TICK_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from "@/lib/chart-theme";
 import { formatINR } from "@/lib/utils";
 
 export default function ForecastsPage() {
@@ -207,21 +213,20 @@ export default function ForecastsPage() {
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={data.timeline}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} />
-                  <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} opacity={0.55} />
+                  <XAxis
+                    dataKey="date"
+                    stroke={RECHARTS_AXIS_STROKE}
+                    tick={RECHARTS_TICK_STYLE}
+                  />
                   <YAxis
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={11}
+                    stroke={RECHARTS_AXIS_STROKE}
+                    tick={RECHARTS_TICK_STYLE}
                     tickFormatter={(v) => `₹${Math.round(Number(v)).toLocaleString("en-IN")}`}
                   />
                   <Tooltip
                     formatter={(v: unknown) => formatINR(Number(v || 0))}
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      borderColor: "hsl(var(--border))",
-                      borderRadius: "0.75rem",
-                      fontSize: "12px",
-                    }}
+                    contentStyle={RECHARTS_TOOLTIP_STYLE}
                   />
                   <ReferenceLine
                     y={data.shortage_warning.threshold}

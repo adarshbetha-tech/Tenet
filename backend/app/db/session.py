@@ -1,8 +1,8 @@
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import declarative_base
 
 from app.core.config import settings
+from app.db.base import Base
 from app.db.connection import build_async_engine_config, get_sanitized_db_info
 
 _async_url, _connect_args, _engine_kwargs = build_async_engine_config(settings.DATABASE_URL)
@@ -21,8 +21,6 @@ AsyncSessionLocal = async_sessionmaker(
     autocommit=False,
     autoflush=False,
 )
-
-Base = declarative_base()
 
 
 async def get_db():

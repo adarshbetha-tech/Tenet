@@ -1,8 +1,8 @@
 # Project Status — `T1`–`T7` End-to-End Prototype Complete (`docs/PROJECT_STATUS.md`)
 
-**Last Updated:** 2026-12-05 (`T6` Multi-Agent Gemini AI Assistant, Minor Financial Learning, `/import` Center & Final Security/E2E Verification)  
-**Branch:** `main` (`d6aeed0` + `T6`)  
-**Scope:** Completed FinSight end-to-end across Personal, Minor, Parent, and Business workspaces: Alembic `0010_t6_ai_assistant_and_learning`; `google-genai` (`models/gemini-3.5-flash-lite`) + 10 specialized agents (45 workspace-isolated tools) with Pydantic validation, prompt-injection/PII safety & deterministic fallback; `/assistant` multi-agent chat UI; 10-module `/minor/learning` center with deterministic quiz scoring & badges; and live `/import` Statement Import Center. Note: live Supabase PostgreSQL (`aws-0-ap-southeast-2.pooler.supabase.com:5432`) remained unreachable from this network (`TimeoutError`), so SQLite (`upi_smart.db`) stays active with Supabase config preserved, and live Twilio SMS handset delivery awaits user OTP confirmation on a verified recipient handset.
+**Last Updated:** 2026-12-05 (Account-Aware Transaction Filtering, Dark-Mode Chart Palette, Twilio Verify Live & UI Polish)  
+**Branch:** `main` (`d6aeed0` + `T6` + `0011`)  
+**Scope:** Completed FinSight end-to-end across Personal, Minor, Parent, Family, and Business workflows: Alembic `0011_real_world_accounts_family`; `BankingIntegrationProvider` adapter (`/api/v1/banking/*`) supporting 6 bank account types and per-account `personal`/`family`/`joint` ownership; full multi-attribute account & transaction filtering across `GET /transactions/`, `GET /transactions/export`, and `/transactions`; zero-fake-account registration -> `/onboarding` vs existing-user direct `/dashboard` login; theme-aware Recharts & dark-mode palette fixes, instructional form placeholders, merged desktop `Sidebar`/`TopBar` branding, animated `/login` & `/register`, and zero demo UI clutter; live Twilio Verify (`verify.twilio.com`) SMS OTP service connected on local runtime (`127.0.0.1:8002` + `localhost:3000`); and DB-backed Family shared expenses & intelligent `/dashboard` analytics. Note: live Supabase PostgreSQL (`aws-0-ap-southeast-2.pooler.supabase.com:5432`) remains pending network reachability / IPv4 access.
 
 ---
 

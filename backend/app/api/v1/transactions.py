@@ -5,14 +5,14 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, update
+from sqlalchemy import case, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.api.deps import WorkspaceContext, get_active_workspace_context
 from app.core.money import paise_to_rupees, rupees_to_paise
 from app.db.session import get_db
-from app.models.entities import AuditLog, Category, MerchantRule, Transaction
+from app.models.entities import Account, AuditLog, Category, MerchantRule, Transaction
 from app.services.categorization.service import (
     categorize_uncategorized_batch,
     classify_with_context,
@@ -117,49 +117,75 @@ def _parse_filter_date(raw: str, *, end_of_day: bool = False) -> datetime:
         raise HTTPException(status_code=422, detail=f"Invalid date format '{raw}'; expected YYYY-MM-DD or ISO-8601.") from exc
 
 
-@router.get("/")
-async def get_transactions(
-    page: int = Query(1, ge=1),
-    limit: int = Query(50, ge=1, le=200),
-    account_id: Optional[str] = Query(None),
-    search: Optional[str] = Query(None),
-    category_id: Optional[str] = Query(None),
-    merchant: Optional[str] = Query(None),
-    is_flagged: Optional[bool] = Query(None),
-    needs_review: Optional[bool] = Query(None),
-    category_review_status: Optional[str] = Query(None),
-    status_filter: Optional[str] = Query(None, alias="status"),
-    raw_ingest_id: Optional[str] = Query(None),
-    start_date: Optional[str] = Query(None),
-    end_date: Optional[str] = Query(None),
-    txn_type: Optional[str] = Query(None),
-    min_amount_minor: Optional[int] = Query(None, ge=0),
-    max_amount_minor: Optional[int] = Query(None, ge=0),
-    min_amount: Optional[float] = Query(None, ge=0),
-    max_amount: Optional[float] = Query(None, ge=0),
-    ctx: WorkspaceContext = Depends(get_active_workspace_context),
-    db: AsyncSession = Depends(get_db),
+def _build_filtered_transactions_query(
+    *,
+    workspace_id: str,
+    account_id: Optional[str] = None,
+    ownership_type: Optional[str] = None,
+    account_type: Optional[str] = None,
+    search: Optional[str] = None,
+    category_id: Optional[str] = None,
+    merchant: Optional[str] = None,
+    is_flagged: Optional[bool] = None,
+    needs_review: Optional[bool] = None,
+    category_review_status: Optional[str] = None,
+    anomaly_only: Optional[bool] = None,
+    status_filter: Optional[str] = None,
+    source: Optional[str] = None,
+    raw_ingest_id: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    txn_type: Optional[str] = None,
+    min_amount_minor: Optional[int] = None,
+    max_amount_minor: Optional[int] = None,
+    min_amount: Optional[float] = None,
+    max_amount: Optional[float] = None,
 ):
-    query = select(Transaction).where(
-        Transaction.workspace_id == ctx.workspace.id,
-        Transaction.is_deleted == False,
+    """Build a workspace-isolated Transaction query supporting account, category, review, amount, and date filters."""
+    query = (
+        select(Transaction)
+        .outerjoin(Account, Transaction.account_id == Account.id)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.is_deleted == False,
+        )
     )
 
     if account_id:
         query = query.where(Transaction.account_id == account_id)
 
-    if search:
+    if ownership_type and ownership_type.strip().lower() != "all":
+        query = query.where(
+            Account.workspace_id == workspace_id,
+            Account.ownership_type == ownership_type.strip().lower(),
+        )
+
+    if account_type and account_type.strip().lower() != "all":
+        query = query.where(
+            Account.workspace_id == workspace_id,
+            Account.account_type == account_type.strip().lower(),
+        )
+
+    if search and search.strip():
         s = f"%{search.strip()}%"
         query = query.where(
             (Transaction.payee_merchant.ilike(s))
             | (Transaction.vpa.ilike(s))
             | (Transaction.description.ilike(s))
             | (Transaction.upi_ref.ilike(s))
+            | (Transaction.notes.ilike(s))
+            | (Account.account_name.ilike(s))
+            | (Account.bank_name.ilike(s))
+            | (Account.account_number_mask.ilike(s))
         )
 
     if category_id:
-        query = query.where(Transaction.category_id == category_id)
-    if merchant:
+        clean_cat = category_id.strip()
+        if clean_cat.lower() == "uncategorized":
+            query = query.where(Transaction.category_id.is_(None))
+        else:
+            query = query.where(Transaction.category_id == clean_cat)
+    if merchant and merchant.strip():
         query = query.where(Transaction.payee_merchant.ilike(f"%{merchant.strip()}%"))
     if is_flagged is not None:
         query = query.where(Transaction.is_flagged == is_flagged)
@@ -167,8 +193,12 @@ async def get_transactions(
         query = query.where(Transaction.needs_review == needs_review)
     if category_review_status:
         query = query.where(Transaction.category_review_status == category_review_status.strip().lower())
+    if anomaly_only:
+        query = query.where(Transaction.anomaly_severity.isnot(None))
     if status_filter:
         query = query.where(Transaction.status == status_filter.strip().lower())
+    if source:
+        query = query.where(Transaction.source == source.strip().lower())
     if raw_ingest_id:
         query = query.where(Transaction.raw_ingest_id == raw_ingest_id)
     if txn_type:
@@ -179,8 +209,16 @@ async def get_transactions(
             norm_type = "credit"
         query = query.where(Transaction.direction == norm_type)
 
-    effective_min_minor = min_amount_minor if min_amount_minor is not None else (rupees_to_paise(min_amount) if min_amount is not None else None)
-    effective_max_minor = max_amount_minor if max_amount_minor is not None else (rupees_to_paise(max_amount) if max_amount is not None else None)
+    effective_min_minor = (
+        min_amount_minor
+        if min_amount_minor is not None
+        else (rupees_to_paise(min_amount) if min_amount is not None else None)
+    )
+    effective_max_minor = (
+        max_amount_minor
+        if max_amount_minor is not None
+        else (rupees_to_paise(max_amount) if max_amount is not None else None)
+    )
     if effective_min_minor is not None:
         query = query.where(Transaction.amount_minor >= effective_min_minor)
     if effective_max_minor is not None:
@@ -193,11 +231,113 @@ async def get_transactions(
         dt = _parse_filter_date(end_date, end_of_day=True)
         query = query.where(Transaction.date <= dt)
 
-    count_query = select(func.count()).select_from(query.subquery())
-    total_count = (await db.execute(count_query)).scalar() or 0
+    return query
+
+
+@router.get("/")
+async def get_transactions(
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=200),
+    account_id: Optional[str] = Query(None),
+    ownership_type: Optional[str] = Query(None),
+    account_type: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    category_id: Optional[str] = Query(None),
+    merchant: Optional[str] = Query(None),
+    is_flagged: Optional[bool] = Query(None),
+    needs_review: Optional[bool] = Query(None),
+    category_review_status: Optional[str] = Query(None),
+    anomaly_only: Optional[bool] = Query(None),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    source: Optional[str] = Query(None),
+    raw_ingest_id: Optional[str] = Query(None),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
+    txn_type: Optional[str] = Query(None),
+    min_amount_minor: Optional[int] = Query(None, ge=0),
+    max_amount_minor: Optional[int] = Query(None, ge=0),
+    min_amount: Optional[float] = Query(None, ge=0),
+    max_amount: Optional[float] = Query(None, ge=0),
+    sort_by: Literal["date_desc", "date_asc", "amount_desc", "amount_asc"] = Query("date_desc"),
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    query = _build_filtered_transactions_query(
+        workspace_id=ctx.workspace.id,
+        account_id=account_id,
+        ownership_type=ownership_type,
+        account_type=account_type,
+        search=search,
+        category_id=category_id,
+        merchant=merchant,
+        is_flagged=is_flagged,
+        needs_review=needs_review,
+        category_review_status=category_review_status,
+        anomaly_only=anomaly_only,
+        status_filter=status_filter,
+        source=source,
+        raw_ingest_id=raw_ingest_id,
+        start_date=start_date,
+        end_date=end_date,
+        txn_type=txn_type,
+        min_amount_minor=min_amount_minor,
+        max_amount_minor=max_amount_minor,
+        min_amount=min_amount,
+        max_amount=max_amount,
+    )
+
+    filtered_subq = query.with_only_columns(
+        Transaction.id,
+        Transaction.direction,
+        Transaction.amount_minor,
+        Transaction.status,
+    ).subquery()
+
+    agg_row = (
+        await db.execute(
+            select(
+                func.count(filtered_subq.c.id),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (filtered_subq.c.direction == "debit") & (filtered_subq.c.status != "reversed"),
+                                filtered_subq.c.amount_minor,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (filtered_subq.c.direction == "credit") & (filtered_subq.c.status != "reversed"),
+                                filtered_subq.c.amount_minor,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            )
+        )
+    ).first()
+
+    total_count = int(agg_row[0] or 0) if agg_row else 0
+    total_debit_minor = int(agg_row[1] or 0) if agg_row else 0
+    total_credit_minor = int(agg_row[2] or 0) if agg_row else 0
+
+    order_clauses = {
+        "date_desc": (Transaction.date.desc(), Transaction.created_at.desc()),
+        "date_asc": (Transaction.date.asc(), Transaction.created_at.asc()),
+        "amount_desc": (Transaction.amount_minor.desc(), Transaction.date.desc()),
+        "amount_asc": (Transaction.amount_minor.asc(), Transaction.date.desc()),
+    }[sort_by]
 
     offset = (page - 1) * limit
-    paged_query = query.order_by(Transaction.date.desc(), Transaction.created_at.desc()).offset(offset).limit(limit)
+    paged_query = query.order_by(*order_clauses).offset(offset).limit(limit)
     transactions = (await db.execute(paged_query)).scalars().all()
 
     cat_res = await db.execute(
@@ -205,16 +345,32 @@ async def get_transactions(
     )
     cat_map = {c.id: c for c in cat_res.scalars().all()}
 
+    acc_res = await db.execute(select(Account).where(Account.workspace_id == ctx.workspace.id))
+    acc_map = {a.id: a for a in acc_res.scalars().all()}
+
     items = []
     for tx in transactions:
         cat = cat_map.get(tx.category_id)
         sugg_cat = cat_map.get(tx.suggested_category_id)
+        acc = acc_map.get(tx.account_id)
         signed_minor = tx.signed_amount_minor
         items.append(
             {
                 "id": tx.id,
                 "workspace_id": tx.workspace_id,
                 "account_id": tx.account_id,
+                "account": (
+                    {
+                        "id": acc.id,
+                        "account_name": acc.account_name,
+                        "bank_name": acc.bank_name,
+                        "account_number_mask": acc.account_number_mask,
+                        "account_type": acc.account_type,
+                        "ownership_type": acc.ownership_type,
+                    }
+                    if acc
+                    else None
+                ),
                 "raw_ingest_id": tx.raw_ingest_id,
                 "date": tx.date.isoformat(),
                 "amount_minor": tx.amount_minor,
@@ -245,6 +401,12 @@ async def get_transactions(
                 ),
                 "category_alternatives": tx.category_alternatives,
                 "explanation_text": tx.explanation_text,
+                "anomaly_score": tx.anomaly_score,
+                "anomaly_severity": tx.anomaly_severity,
+                "anomaly_explanation": tx.anomaly_explanation,
+                "anomaly_evidence": tx.anomaly_evidence,
+                "anomaly_detected_at": tx.anomaly_detected_at.isoformat() if tx.anomaly_detected_at else None,
+                "anomaly_review_status": tx.anomaly_review_status,
                 "status": tx.status,
                 "is_flagged": tx.is_flagged,
                 "flag_type": tx.flag_type,
@@ -269,6 +431,11 @@ async def get_transactions(
         "page": page,
         "limit": limit,
         "pages": (total_count + limit - 1) // limit if limit > 0 else 1,
+        "summary": {
+            "total_debit_minor": total_debit_minor,
+            "total_credit_minor": total_credit_minor,
+            "net_minor": total_credit_minor - total_debit_minor,
+        },
     }
 
 
@@ -791,33 +958,50 @@ async def split_transaction(
 
 @router.get("/export")
 async def export_transactions_csv(
+    account_id: Optional[str] = Query(None),
+    ownership_type: Optional[str] = Query(None),
+    account_type: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    category_id: Optional[str] = Query(None),
+    merchant: Optional[str] = Query(None),
+    is_flagged: Optional[bool] = Query(None),
+    needs_review: Optional[bool] = Query(None),
+    anomaly_only: Optional[bool] = Query(None),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    txn_type: Optional[str] = Query(None),
+    min_amount: Optional[float] = Query(None, ge=0),
+    max_amount: Optional[float] = Query(None, ge=0),
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    query = (
-        select(Transaction)
-        .where(Transaction.workspace_id == ctx.workspace.id, Transaction.is_deleted == False)
-        .order_by(Transaction.date.desc())
-    )
-
-    if start_date:
-        try:
-            query = query.where(Transaction.date >= datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc))
-        except ValueError:
-            pass
-    if end_date:
-        try:
-            query = query.where(Transaction.date <= datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=timezone.utc))
-        except ValueError:
-            pass
+    query = _build_filtered_transactions_query(
+        workspace_id=ctx.workspace.id,
+        account_id=account_id,
+        ownership_type=ownership_type,
+        account_type=account_type,
+        search=search,
+        category_id=category_id,
+        merchant=merchant,
+        is_flagged=is_flagged,
+        needs_review=needs_review,
+        anomaly_only=anomaly_only,
+        status_filter=status_filter,
+        txn_type=txn_type,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        start_date=start_date,
+        end_date=end_date,
+    ).order_by(Transaction.date.desc(), Transaction.created_at.desc())
 
     transactions = (await db.execute(query)).scalars().all()
     cat_res = await db.execute(
         select(Category).where((Category.workspace_id == None) | (Category.workspace_id == ctx.workspace.id))
     )
     cat_map = {c.id: c.name for c in cat_res.scalars().all()}
+    acc_res = await db.execute(select(Account).where(Account.workspace_id == ctx.workspace.id))
+    acc_map = {a.id: a for a in acc_res.scalars().all()}
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -825,9 +1009,15 @@ async def export_transactions_csv(
         [
             "Transaction ID",
             "Date",
+            "Account Name",
+            "Bank Name",
+            "Account Mask",
+            "Account Type",
+            "Ownership",
             "Merchant / Payee",
             "UPI Reference (RRN)",
             "VPA",
+            "Description",
             "Category",
             "Type",
             "Amount (INR)",
@@ -839,13 +1029,20 @@ async def export_transactions_csv(
     )
 
     for tx in transactions:
+        acc = acc_map.get(tx.account_id)
         writer.writerow(
             [
                 tx.id,
                 tx.date.strftime("%Y-%m-%d"),
+                acc.account_name if acc else "",
+                acc.bank_name if acc else "",
+                acc.account_number_mask if acc else "",
+                acc.account_type if acc else "",
+                acc.ownership_type if acc else "",
                 tx.payee_merchant,
                 tx.upi_ref or "",
                 tx.vpa or "",
+                tx.description or "",
                 cat_map.get(tx.category_id, "Uncategorized"),
                 tx.direction,
                 f"{paise_to_rupees(tx.amount_minor):.2f}",

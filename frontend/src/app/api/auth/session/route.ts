@@ -77,9 +77,13 @@ export async function GET(request: NextRequest) {
         role: meData.role,
         phone_number: meData.phone_number,
         is_totp_enabled: meData.is_totp_enabled,
+        onboarding_completed_at: meData.onboarding_completed_at ?? null,
       },
       workspaces,
       accounts: meData.accounts || [],
+      needsOnboarding: Boolean(meData.needs_onboarding),
+      hasDemoAccounts: Boolean(meData.has_demo_accounts),
+      hasRealAccounts: Boolean(meData.has_real_accounts),
       activeWorkspaceId: activeWs?.id ?? null,
     });
 

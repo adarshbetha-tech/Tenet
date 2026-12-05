@@ -1,8 +1,11 @@
+import json
 import os
+from pathlib import Path
 from typing import List
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 INSECURE_DEFAULT_SECRET = "super-secret-jwt-encryption-key-for-finsight-production-minimum-32-chars"
 
 
@@ -63,10 +66,26 @@ class Settings(BaseSettings):
     OTP_IP_HOURLY_LIMIT: int = 15
     OTP_PROVIDER_TIMEOUT_SECONDS: float = 10.0
 
-    ALLOWED_ORIGINS: List[str] = [
+    ALLOWED_ORIGINS: List[str] | str = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+
+    @field_validator("ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def parse_allowed_origins(cls, value: object) -> List[str]:
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in raw.split(",") if item.strip()]
+        if isinstance(value, (list, tuple)):
+            return [str(item).strip() for item in value if str(item).strip()]
+        return list(value)  # type: ignore[arg-type]
 
     @model_validator(mode="after")
     def validate_production_secret(self) -> "Settings":
@@ -80,7 +99,7 @@ class Settings(BaseSettings):
         return self
 
     class Config:
-        env_file = ".env"
+        env_file = (str(BACKEND_DIR / ".env"), ".env")
         extra = "allow"
 
 

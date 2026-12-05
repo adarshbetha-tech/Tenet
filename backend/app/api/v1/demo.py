@@ -37,42 +37,47 @@ async def seed_full_demo_dataset(
     if not categories:
         return {"status": "error", "message": "Categories must be initialized first"}
 
-    acc_res = await db.execute(select(Account).where(Account.workspace_id == ws.id))
+    acc_res = await db.execute(
+        select(Account).where(Account.workspace_id == ws.id, Account.is_demo == True, Account.is_active == True)
+    )
     account = acc_res.scalars().first()
     if not account:
-        initial_minor = rupees_to_paise(145820)
+        initial_minor = rupees_to_paise(24500)
         account = Account(
             workspace_id=ws.id,
             user_id=user.id,
-            account_name="HDFC Bank (Simulated)",
+            account_name="HDFC Bank (Demo Exploration)",
             account_number_mask="XX4392",
             bank_name="HDFC Bank",
             account_type="savings",
+            ownership_type="personal",
             available_balance_minor=initial_minor,
             posted_balance_minor=initial_minor,
             currency="INR",
             is_simulated=True,
+            is_demo=True,
+            integration_provider="demo_seed",
         )
         db.add(account)
         await db.flush()
 
     tx_templates = [
-        {"payee": "House Landlord", "vpa": "landlord@icici", "cat": "Housing & Rent", "amt": -28000.0, "day": 26, "desc": "UPI/Monthly Rent"},
-        {"payee": "HDFC Personal Loan EMI", "vpa": "hdfcloan@hdfcbank", "cat": "Loans & EMIs", "amt": -14500.0, "day": 18, "desc": "AUTO-DEBIT/LOAN-EMI"},
-        {"payee": "Netflix India", "vpa": "netflix@citi", "cat": "Entertainment & OTT", "amt": -649.0, "day": 15, "desc": "UPI/NETFLIX/SUB"},
-        {"payee": "Reliance Jio Fiber", "vpa": "jio@axisbank", "cat": "Bills & Utilities", "amt": -666.0, "day": 10, "desc": "UPI/JIO/FIBER-RECHARGE"},
+        {"payee": "House Landlord", "vpa": "landlord@icici", "cat": "Housing & Rent", "amt": -9500.0, "day": 26, "desc": "UPI/Monthly Rent"},
+        {"payee": "HDFC Personal Loan EMI", "vpa": "hdfcloan@hdfcbank", "cat": "Loans & EMIs", "amt": -4800.0, "day": 18, "desc": "AUTO-DEBIT/LOAN-EMI"},
+        {"payee": "Netflix India", "vpa": "netflix@citi", "cat": "Entertainment & OTT", "amt": -499.0, "day": 15, "desc": "UPI/NETFLIX/SUB"},
+        {"payee": "Reliance Jio Fiber", "vpa": "jio@axisbank", "cat": "Bills & Utilities", "amt": -599.0, "day": 10, "desc": "UPI/JIO/FIBER-RECHARGE"},
         {"payee": "Spotify Premium", "vpa": "spotify@yesbank", "cat": "Entertainment & OTT", "amt": -119.0, "day": 22, "desc": "UPI/SPOTIFY/MUSIC"},
-        {"payee": "Tech Corp Private Ltd", "vpa": "techcorp@hdfcbank", "cat": "Salary & Income", "amt": 160000.0, "day": 25, "desc": "ACH/SALARY-CREDIT"},
-        {"payee": "Swiggy UPI", "vpa": "swiggy@icici", "cat": "Food & Dining", "amt": -480.0, "day": 3, "desc": "UPI/SWIGGY/FOOD"},
-        {"payee": "Swiggy UPI", "vpa": "swiggy@icici", "cat": "Food & Dining", "amt": -720.0, "day": 12, "desc": "UPI/SWIGGY/FOOD"},
-        {"payee": "Zomato", "vpa": "zomato@paytm", "cat": "Food & Dining", "amt": -650.0, "day": 8, "desc": "UPI/ZOMATO/DINNER"},
-        {"payee": "Zepto Quick Delivery", "vpa": "zepto@okhdfcbank", "cat": "Groceries & Essentials", "amt": -420.0, "day": 5, "desc": "UPI/ZEPTO/GROCERY"},
-        {"payee": "Blinkit", "vpa": "blinkit@axis", "cat": "Groceries & Essentials", "amt": -890.0, "day": 16, "desc": "UPI/BLINKIT/ORDER"},
-        {"payee": "Uber India", "vpa": "uber@hdfcbank", "cat": "Transport & Travel", "amt": -340.0, "day": 7, "desc": "UPI/UBER/CAB-RIDE"},
-        {"payee": "HPCL Petrol Station", "vpa": "hpcl@icici", "cat": "Transport & Travel", "amt": -2000.0, "day": 14, "desc": "UPI/HPCL/FUEL"},
-        {"payee": "Amazon India", "vpa": "amazonpay@apl", "cat": "Shopping & E-Commerce", "amt": -1899.0, "day": 11, "desc": "UPI/AMAZON/ORDER"},
-        {"payee": "Apollo Pharmacy", "vpa": "apollo@okhdfcbank", "cat": "Health & Medical", "amt": -850.0, "day": 20, "desc": "UPI/APOLLO/MEDS"},
-        {"payee": "Rahul Sharma (Friend)", "vpa": "rahul@okaxis", "cat": "UPI P2P & Personal", "amt": -1500.0, "day": 17, "desc": "UPI/SPLIT/WEEKEND-TRIP"},
+        {"payee": "Tech Corp Private Ltd", "vpa": "techcorp@hdfcbank", "cat": "Salary & Income", "amt": 36000.0, "day": 25, "desc": "ACH/SALARY-CREDIT"},
+        {"payee": "Swiggy UPI", "vpa": "swiggy@icici", "cat": "Food & Dining", "amt": -280.0, "day": 3, "desc": "UPI/SWIGGY/FOOD"},
+        {"payee": "Swiggy UPI", "vpa": "swiggy@icici", "cat": "Food & Dining", "amt": -420.0, "day": 12, "desc": "UPI/SWIGGY/FOOD"},
+        {"payee": "Zomato", "vpa": "zomato@paytm", "cat": "Food & Dining", "amt": -350.0, "day": 8, "desc": "UPI/ZOMATO/DINNER"},
+        {"payee": "Zepto Quick Delivery", "vpa": "zepto@okhdfcbank", "cat": "Groceries & Essentials", "amt": -320.0, "day": 5, "desc": "UPI/ZEPTO/GROCERY"},
+        {"payee": "Blinkit", "vpa": "blinkit@axis", "cat": "Groceries & Essentials", "amt": -490.0, "day": 16, "desc": "UPI/BLINKIT/ORDER"},
+        {"payee": "Uber India", "vpa": "uber@hdfcbank", "cat": "Transport & Travel", "amt": -240.0, "day": 7, "desc": "UPI/UBER/CAB-RIDE"},
+        {"payee": "HPCL Petrol Station", "vpa": "hpcl@icici", "cat": "Transport & Travel", "amt": -850.0, "day": 14, "desc": "UPI/HPCL/FUEL"},
+        {"payee": "Amazon India", "vpa": "amazonpay@apl", "cat": "Shopping & E-Commerce", "amt": -699.0, "day": 11, "desc": "UPI/AMAZON/ORDER"},
+        {"payee": "Apollo Pharmacy", "vpa": "apollo@okhdfcbank", "cat": "Health & Medical", "amt": -380.0, "day": 20, "desc": "UPI/APOLLO/MEDS"},
+        {"payee": "Rahul Sharma (Friend)", "vpa": "rahul@okaxis", "cat": "UPI P2P & Personal", "amt": -600.0, "day": 17, "desc": "UPI/SPLIT/WEEKEND-TRIP"},
     ]
 
     inserted_count = 0
@@ -133,7 +138,7 @@ async def seed_full_demo_dataset(
     anomaly_date = now - timedelta(days=2)
     anom_ref = "432190999001"
     anom_dedupe = generate_dedupe_hash(
-        user.id, account.id, anomaly_date.replace(tzinfo=None), -6800.0, anom_ref, "Bikanervala Banquet"
+        user.id, account.id, anomaly_date.replace(tzinfo=None), -2400.0, anom_ref, "Bikanervala Banquet"
     )
     if not (
         await db.execute(
@@ -146,7 +151,7 @@ async def seed_full_demo_dataset(
                 user_id=user.id,
                 account_id=account.id,
                 category_id=categories["Food & Dining"].id,
-                amount_minor=rupees_to_paise(6800),
+                amount_minor=rupees_to_paise(2400),
                 direction="debit",
                 txn_type="debit",
                 currency="INR",
@@ -239,10 +244,56 @@ async def seed_full_demo_dataset(
         )
         inserted_count += 1
 
+    if user.onboarding_completed_at is None:
+        user.onboarding_completed_at = now
+
     await db.commit()
 
     return {
         "success": True,
         "workspace_id": ws.id,
-        "message": f"Successfully seeded synthetic demo data! Inserted {inserted_count} transactions.",
+        "account_id": account.id,
+        "is_demo": True,
+        "message": f"Successfully seeded clearly labelled demo data! Inserted {inserted_count} transactions.",
+    }
+
+
+@router.delete("/clear")
+async def clear_demo_dataset(
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove clearly labelled demo accounts and their transactions without touching real accounts."""
+    if settings.ENVIRONMENT.lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo endpoint is disabled in production",
+        )
+
+    demo_accs = (
+        await db.execute(
+            select(Account).where(Account.workspace_id == ctx.workspace.id, Account.is_demo == True)
+        )
+    ).scalars().all()
+    demo_ids = [a.id for a in demo_accs]
+    if not demo_ids:
+        return {"success": True, "removed_accounts": 0, "removed_transactions": 0}
+
+    demo_txs = (
+        await db.execute(
+            select(Transaction).where(
+                Transaction.workspace_id == ctx.workspace.id,
+                Transaction.account_id.in_(demo_ids),
+            )
+        )
+    ).scalars().all()
+    for tx in demo_txs:
+        await db.delete(tx)
+    for acc in demo_accs:
+        await db.delete(acc)
+    await db.commit()
+    return {
+        "success": True,
+        "removed_accounts": len(demo_accs),
+        "removed_transactions": len(demo_txs),
     }

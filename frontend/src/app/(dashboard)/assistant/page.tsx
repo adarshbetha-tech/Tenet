@@ -30,6 +30,12 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  RECHARTS_AXIS_STROKE,
+  RECHARTS_GRID_STROKE,
+  RECHARTS_TICK_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from "@/lib/chart-theme";
+import {
   ApiError,
   assistantApi,
   type AssistantChatResponse,
@@ -367,10 +373,10 @@ export default function AssistantPage() {
                               <div className="h-48 w-full">
                                 <ResponsiveContainer width="100%" height="100%">
                                   <LineChart data={turn.structured.chart_data.points}>
-                                    <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                                    <XAxis dataKey={turn.structured.chart_data.x_key} tick={{ fontSize: 10 }} />
-                                    <YAxis tick={{ fontSize: 10 }} />
-                                    <Tooltip />
+                                    <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} opacity={0.5} />
+                                    <XAxis dataKey={turn.structured.chart_data.x_key} stroke={RECHARTS_AXIS_STROKE} tick={{ ...RECHARTS_TICK_STYLE, fontSize: 10 }} />
+                                    <YAxis stroke={RECHARTS_AXIS_STROKE} tick={{ ...RECHARTS_TICK_STYLE, fontSize: 10 }} />
+                                    <Tooltip contentStyle={RECHARTS_TOOLTIP_STYLE} />
                                     {turn.structured.chart_data.series.map((s, sIdx) => (
                                       <Line
                                         key={s.key}

@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { SafeCubesBackground } from "@/components/ui/safe-cubes-bg";
 import { OtpInputBoxes } from "@/components/auth/otp-input";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ApiError, authApi } from "@/lib/api";
@@ -130,7 +131,7 @@ function RegisterFormContent() {
     setLoading(true);
     try {
       skipAutoRedirectRef.current = true;
-      const res = await authApi.verifyOtpRegister({
+      await authApi.verifyOtpRegister({
         full_name: fullName.trim(),
         phone_number: phoneDigits.replace(/\D/g, ""),
         challenge_id: challengeId,
@@ -138,7 +139,7 @@ function RegisterFormContent() {
         otp_code: otpCode,
       });
       await refreshSession();
-      router.push(res.workspaces.length > 1 ? "/select-workspace" : "/dashboard");
+      router.push("/onboarding");
       router.refresh();
     } catch (err) {
       skipAutoRedirectRef.current = false;
@@ -149,8 +150,9 @@ function RegisterFormContent() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between p-4 sm:p-8">
-      <div className="max-w-md w-full mx-auto flex items-center justify-between">
+    <div className="relative min-h-screen bg-background text-foreground flex flex-col justify-between p-4 sm:p-8 overflow-hidden">
+      <SafeCubesBackground fixed />
+      <div className="relative z-10 max-w-md w-full mx-auto flex items-center justify-between">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -161,7 +163,7 @@ function RegisterFormContent() {
         <ThemeToggle />
       </div>
 
-      <Card className="max-w-md w-full mx-auto p-6 sm:p-8 space-y-5 my-6 shadow-2xl rounded-2xl border-border/90 bg-card/95">
+      <Card className="relative z-10 max-w-md w-full mx-auto p-6 sm:p-8 space-y-5 my-6 shadow-2xl rounded-2xl border-border/90 bg-card/95 backdrop-blur-md animate-auth-enter">
         <div className="space-y-1.5 text-center">
           <div className="mx-auto flex justify-center">
             <BrandLogo size="lg" />
@@ -193,7 +195,7 @@ function RegisterFormContent() {
         )}
 
         {step === "details" ? (
-          <form onSubmit={handleRequestSubmit} className="space-y-4" noValidate>
+          <form key="details" onSubmit={handleRequestSubmit} className="space-y-4 animate-step-in" noValidate>
             <div className="space-y-1.5">
               <label htmlFor="reg-name" className="text-xs font-semibold text-foreground">
                 Full Name
@@ -274,7 +276,7 @@ function RegisterFormContent() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={handleVerifySubmit} className="space-y-5" noValidate>
+          <form key="otp" onSubmit={handleVerifySubmit} className="space-y-5 animate-step-in" noValidate>
             <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 flex items-center gap-2 text-xs text-muted-foreground">
               <MessageSquareCode className="h-4 w-4 text-primary shrink-0" />
               <span>

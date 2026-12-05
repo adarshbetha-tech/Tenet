@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { BrandLogo } from "@/components/ui/brand-logo";
+import { SafeCubesBackground } from "@/components/ui/safe-cubes-bg";
 import { OtpInputBoxes } from "@/components/auth/otp-input";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ApiError, authApi } from "@/lib/api";
@@ -153,7 +154,7 @@ function LoginFormContent() {
         ...(requiresTotp ? { totp_code: totpCode.trim() } : {}),
       });
       await refreshSession();
-      const target = !nextPath && res.workspaces.length > 1 ? "/select-workspace" : safeNext;
+      const target = res.needsOnboarding ? "/onboarding" : safeNext;
       router.push(target);
       router.refresh();
     } catch (err) {
@@ -168,8 +169,9 @@ function LoginFormContent() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between p-4 sm:p-8">
-      <div className="max-w-md w-full mx-auto flex items-center justify-between">
+    <div className="relative min-h-screen bg-background text-foreground flex flex-col justify-between p-4 sm:p-8 overflow-hidden">
+      <SafeCubesBackground fixed />
+      <div className="relative z-10 max-w-md w-full mx-auto flex items-center justify-between">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -180,7 +182,7 @@ function LoginFormContent() {
         <ThemeToggle />
       </div>
 
-      <Card className="max-w-md w-full mx-auto p-6 sm:p-8 space-y-6 my-8 shadow-2xl rounded-2xl border-border/90 bg-card/95">
+      <Card className="relative z-10 max-w-md w-full mx-auto p-6 sm:p-8 space-y-6 my-8 shadow-2xl rounded-2xl border-border/90 bg-card/95 backdrop-blur-md animate-auth-enter">
         <div className="space-y-2 text-center">
           <div className="mx-auto flex justify-center">
             <BrandLogo size="lg" />
@@ -231,7 +233,7 @@ function LoginFormContent() {
         )}
 
         {step === "phone" ? (
-          <form onSubmit={handleRequestSubmit} className="space-y-5" noValidate>
+          <form key="phone" onSubmit={handleRequestSubmit} className="space-y-5 animate-step-in" noValidate>
             <div className="space-y-1.5">
               <label htmlFor="login-phone" className="text-xs font-semibold text-foreground">
                 Mobile Number
@@ -272,7 +274,7 @@ function LoginFormContent() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={handleVerifySubmit} className="space-y-5" noValidate>
+          <form key="otp" onSubmit={handleVerifySubmit} className="space-y-5 animate-step-in" noValidate>
             <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 flex items-start gap-2 text-xs text-muted-foreground">
               <MessageSquareCode className="h-4 w-4 text-primary shrink-0 mt-0.5" />
               <div className="space-y-1">

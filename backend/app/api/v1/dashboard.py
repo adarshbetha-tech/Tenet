@@ -43,6 +43,8 @@ async def get_financial_analytics(
     period: Literal["daily", "weekly", "monthly", "yearly"] = Query("monthly"),
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
@@ -54,6 +56,8 @@ async def get_financial_analytics(
         period=period,
         start_date=s_dt,
         end_date=e_dt,
+        ownership_type=ownership_type,
+        data_scope=data_scope,
     )
 
 
@@ -61,11 +65,19 @@ async def get_financial_analytics(
 async def get_dashboard_summary(
     days: int = Query(30, ge=1, le=365),
     period: Optional[Literal["daily", "weekly", "monthly", "yearly"]] = Query(None),
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
     eff_period = period or ("daily" if days == 1 else ("weekly" if days == 7 else ("yearly" if days >= 360 else "monthly")))
-    analytics = await compute_workspace_analytics(db, ctx.workspace.id, period=eff_period)
+    analytics = await compute_workspace_analytics(
+        db,
+        ctx.workspace.id,
+        period=eff_period,
+        ownership_type=ownership_type,
+        data_scope=data_scope,
+    )
     forecast = await compute_workspace_forecast(db, ctx.workspace.id)
 
     month_end_minor = int(forecast.get("month_end_balance_minor", analytics["current_liquid_balance_minor"]))
@@ -113,6 +125,8 @@ async def get_spending_breakdown(
     period: Optional[Literal["daily", "weekly", "monthly", "yearly"]] = Query(None),
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
@@ -120,7 +134,13 @@ async def get_spending_breakdown(
     s_dt = _parse_iso_date(start_date, end_of_day=False)
     e_dt = _parse_iso_date(end_date, end_of_day=True)
     analytics = await compute_workspace_analytics(
-        db, ctx.workspace.id, period=eff_period, start_date=s_dt, end_date=e_dt
+        db,
+        ctx.workspace.id,
+        period=eff_period,
+        start_date=s_dt,
+        end_date=e_dt,
+        ownership_type=ownership_type,
+        data_scope=data_scope,
     )
     return {
         "total_spent_minor": analytics["total_expenses_minor"],
@@ -135,6 +155,8 @@ async def get_spending_breakdown(
 @router.get("/income-vs-expense")
 async def get_income_vs_expense_chart(
     months: int = Query(6, ge=1, le=12),
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
@@ -154,7 +176,12 @@ async def get_income_vs_expense_chart(
 
     earliest_date = datetime(month_data[0]["year"], month_data[0]["month"], 1, tzinfo=timezone.utc)
     transactions, _, _ = await load_settled_workspace_transactions(
-        db, ctx.workspace.id, start_date=earliest_date, end_date=now
+        db,
+        ctx.workspace.id,
+        start_date=earliest_date,
+        end_date=now,
+        ownership_type=ownership_type,
+        data_scope=data_scope,
     )
 
     bucket_map = {(e["year"], e["month"]): e for e in month_data}
@@ -186,16 +213,24 @@ async def get_income_vs_expense_chart(
 
 @router.get("/insights")
 async def get_dashboard_insights(
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    rec_data = await generate_workspace_recommendations(db, ctx.workspace.id)
+    rec_data = await generate_workspace_recommendations(
+        db, ctx.workspace.id, ownership_type=ownership_type, data_scope=data_scope
+    )
     return rec_data["recommendations"]
 
 
 @router.get("/health-score")
 async def get_dashboard_health_score(
+    ownership_type: Optional[Literal["all", "personal", "family", "joint"]] = Query(None),
+    data_scope: Optional[Literal["all", "real", "demo"]] = Query(None),
     ctx: WorkspaceContext = Depends(get_active_workspace_context),
     db: AsyncSession = Depends(get_db),
 ):
-    return await compute_financial_health_score(db, ctx.workspace.id)
+    return await compute_financial_health_score(
+        db, ctx.workspace.id, ownership_type=ownership_type, data_scope=data_scope
+    )

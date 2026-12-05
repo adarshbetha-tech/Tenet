@@ -32,6 +32,12 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceRestrictedCard } from "@/components/workspace/workspace-guard";
 import { ApiError, businessApi, type BusinessDashboardResponse } from "@/lib/api";
+import {
+  RECHARTS_AXIS_STROKE,
+  RECHARTS_GRID_STROKE,
+  RECHARTS_TICK_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from "@/lib/chart-theme";
 import { formatINR } from "@/lib/utils";
 
 export default function BusinessOverviewPage() {
@@ -203,10 +209,10 @@ export default function BusinessOverviewPage() {
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={data.pnl_trend}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `₹${v}`} />
-                      <Tooltip formatter={(val: number) => `₹${Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} opacity={0.5} />
+                      <XAxis dataKey="date" stroke={RECHARTS_AXIS_STROKE} tick={RECHARTS_TICK_STYLE} />
+                      <YAxis stroke={RECHARTS_AXIS_STROKE} tick={RECHARTS_TICK_STYLE} tickFormatter={(v) => `₹${v}`} />
+                      <Tooltip contentStyle={RECHARTS_TOOLTIP_STYLE} formatter={(val: number) => `₹${Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`} />
                       <Line type="monotone" dataKey="revenue" name="Net Revenue" stroke="#10b981" strokeWidth={2} dot={false} />
                       <Line type="monotone" dataKey="expenses" name="OpEx" stroke="#f43f5e" strokeWidth={2} dot={false} />
                       <Line type="monotone" dataKey="net_profit" name="Net Profit" stroke="#6366f1" strokeWidth={2} dot={false} />
