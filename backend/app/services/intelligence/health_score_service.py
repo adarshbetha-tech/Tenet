@@ -58,14 +58,24 @@ async def compute_explainable_health_score(
     ws = (await db.execute(select(Workspace).where(Workspace.id == workspace_id))).scalar_one_or_none()
     ws_type = ws.workspace_type if ws else "personal"
 
-    analytics = await compute_workspace_analytics(db, workspace_id, period="monthly", reference_now=now)
+    preloaded_data = await load_settled_workspace_transactions(db, workspace_id)
+    all_txs, _, _ = preloaded_data
+    accounts = list(
+        (
+            await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
+        ).scalars().all()
+    )
+
+    analytics = await compute_workspace_analytics(
+        db,
+        workspace_id,
+        period="monthly",
+        reference_now=now,
+        preloaded_data=preloaded_data,
+        preloaded_accounts=accounts,
+    )
     budget_eval = await evaluate_workspace_budgets(db, workspace_id, reference_now=now)
     goals = await list_workspace_goals(db, workspace_id, reference_now=now)
-    all_txs, _, _ = await load_settled_workspace_transactions(db, workspace_id)
-
-    accounts = (
-        await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
-    ).scalars().all()
     liquid_minor = sum(int(a.available_balance_minor or 0) for a in accounts)
 
     cutoff = now - timedelta(days=period_days)
@@ -415,24 +425,41 @@ async def compute_explainable_health_score(
     }
 
     if persist_snapshot:
-        db.add(
-            FinancialHealthSnapshot(
-                workspace_id=workspace_id,
-                user_id=user_id,
-                workspace_type=ws_type,
-                score=final_score,
-                status="computed" if final_score is not None else "insufficient_data",
-                data_coverage_pct=data_coverage_pct,
-                calculation_version="v2.0",
-                period_days=period_days,
-                components=normalized_components,
-                positive_factors=positive_factors,
-                improvement_opportunities=improvement_opportunities,
-                supporting_evidence=supporting_evidence,
-                computed_at=now,
+        latest_snap = (
+            await db.execute(
+                select(FinancialHealthSnapshot)
+                .where(
+                    FinancialHealthSnapshot.workspace_id == workspace_id,
+                    FinancialHealthSnapshot.period_days == period_days,
+                )
+                .order_by(FinancialHealthSnapshot.computed_at.desc())
+                .limit(1)
             )
-        )
-        await db.commit()
+        ).scalar_one_or_none()
+        should_insert = True
+        if latest_snap and latest_snap.score == final_score and latest_snap.computed_at is not None:
+            age_secs = (as_utc(now) - as_utc(latest_snap.computed_at)).total_seconds()
+            if 0 <= age_secs < 300:
+                should_insert = False
+        if should_insert:
+            db.add(
+                FinancialHealthSnapshot(
+                    workspace_id=workspace_id,
+                    user_id=user_id,
+                    workspace_type=ws_type,
+                    score=final_score,
+                    status="computed" if final_score is not None else "insufficient_data",
+                    data_coverage_pct=data_coverage_pct,
+                    calculation_version="v2.0",
+                    period_days=period_days,
+                    components=normalized_components,
+                    positive_factors=positive_factors,
+                    improvement_opportunities=improvement_opportunities,
+                    supporting_evidence=supporting_evidence,
+                    computed_at=now,
+                )
+            )
+            await db.commit()
 
     return {
         "workspace_id": workspace_id,

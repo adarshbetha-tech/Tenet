@@ -24,13 +24,13 @@ export default function DashboardLayout({
     setDesktopSidebarOpen(!isBentoHome);
   }, [isBentoHome]);
 
-  const handleToggleSidebar = () => {
+  const handleToggleSidebar = React.useCallback(() => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setMobileOpen((prev) => !prev);
     } else {
       setDesktopSidebarOpen((prev) => !prev);
     }
-  };
+  }, []);
 
   React.useEffect(() => {
     if (status === "unauthenticated") {
@@ -66,6 +66,12 @@ export default function DashboardLayout({
 
   return (
     <div className="min-h-screen flex bg-background text-foreground overflow-x-hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+      >
+        Skip to main content
+      </a>
       <Sidebar
         desktopOpen={desktopSidebarOpen}
         mobileOpen={mobileOpen}
@@ -77,7 +83,7 @@ export default function DashboardLayout({
           sidebarOpen={desktopSidebarOpen || mobileOpen}
           desktopSidebarOpen={desktopSidebarOpen}
         />
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6 focus:outline-none">
           {children}
         </main>
       </div>

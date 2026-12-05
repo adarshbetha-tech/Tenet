@@ -1,7 +1,7 @@
 # Project Status — `T1`–`T7` End-to-End Prototype Complete (`docs/PROJECT_STATUS.md`)
 
-**Last Updated:** 2026-12-05 (`T8` FinSight Mobile OTP Auth, 7-Step Onboarding Persistence, Account Aggregator Sandbox Consent/Sync & Final Release Verification)  
-**Branch:** `main` (`f8e549d` + `T8`)  
+**Last Updated:** 2026-12-05 (Efficiency, Code Quality, Security, Accessibility & Test Hardening on `fix/finsight-dashboard-sync`: `94 passed` in `101.61s`, `compileall` `0`, `tsc` `0`, `npm run lint` `0`, `npm run build` `65/65`)  
+**Branch:** `fix/finsight-dashboard-sync`  
 **Scope:** Added separated Login (`Welcome Back`, mobile number only) and Registration (`Create Your Account`, Full Name + mobile number) `+91` Twilio SMS OTP flows (`OTP_DAILY_SMS_LIMIT=20` local dev / `5` prod default, `OTP_MAX_ATTEMPTS=5`), persistent 7-step onboarding state (`0011_onboarding_and_aa_consent`), 3-card Workspace Selection Hub with Parental Parent/Minor role isolation, searchable Indian bank directory, full Account Aggregator consent lifecycle (`pending`, `approved`, `rejected`, `expired`, `revoked`, `failed`) with ledger-reconciled synchronization, reusable drag-and-drop `StatementUploader`, date-range dashboard filter, and confirmation-gated goal recommendations (`pytest` `73 passed`, `compileall` `0`, `tsc` `0`, `npm run lint` `0`, `npm run build` `65/65`).
 
 ---

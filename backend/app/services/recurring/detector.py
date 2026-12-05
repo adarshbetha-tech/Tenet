@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional
 
 class RecurringDetector:
@@ -43,7 +43,7 @@ class RecurringDetector:
 
         detected_recurring = []
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
 
         for payee, tx_list in groups.items():
             if len(tx_list) < min_occurrences:

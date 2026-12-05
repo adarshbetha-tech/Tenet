@@ -1,5 +1,5 @@
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional
 
 class CashFlowForecastEngine:
@@ -25,7 +25,7 @@ class CashFlowForecastEngine:
         adjusted_burn = daily_discretionary_burn * what_if_factor
         std = max(100.0, daily_burn_std)
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         timeline = []
         running_median = current_balance
         running_lower = current_balance

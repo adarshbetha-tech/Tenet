@@ -214,11 +214,26 @@ export default function PersonalDashboardPage() {
     void loadData();
   }, [loadData]);
 
-  const handleToggleAccount = (id: string) => {
+  const handleToggleAccount = React.useCallback((id: string) => {
     setSelectedAccountIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
+
+  const firstName = React.useMemo(
+    () => (user?.full_name || "USER").trim().split(/\s+/)[0].toUpperCase(),
+    [user?.full_name]
+  );
+  const kpis = summaryData?.kpis;
+  const mom = summaryData?.month_over_month;
+  const topCategories = React.useMemo(
+    () => summaryData?.highest_spending_categories || [],
+    [summaryData?.highest_spending_categories]
+  );
+  const needsReviewCount = React.useMemo(
+    () => transactions.filter((t) => Boolean(t.needs_review)).length,
+    [transactions]
+  );
 
   if (activeWorkspace && activeWorkspace.workspace_type !== "personal") {
     return (
@@ -241,23 +256,18 @@ export default function PersonalDashboardPage() {
     );
   }
 
-  const firstName = (user?.full_name || "USER").trim().split(/\s+/)[0].toUpperCase();
-  const kpis = summaryData?.kpis;
-  const mom = summaryData?.month_over_month;
-  const topCategories = summaryData?.highest_spending_categories || [];
-  const needsReviewCount = transactions.filter((t) => Boolean(t.needs_review)).length;
-
   return (
     <div className="space-y-6">
       {/* Top Ownership Scope Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card/70 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Account ownership scope">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">
             Ownership Scope:
           </span>
           {(["all", "personal", "family", "joint"] as const).map((item) => (
             <Button
               key={item}
+              aria-pressed={ownershipFilter === item}
               size="xs"
               variant={ownershipFilter === item ? "default" : "outline"}
               onClick={() => setOwnershipFilter(item)}

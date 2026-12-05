@@ -297,45 +297,54 @@ async def compute_workspace_analytics(
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
     reference_now: Optional[datetime] = None,
+    preloaded_data: Optional[tuple[list[Transaction], dict[str, Category], dict[str, bool]]] = None,
+    preloaded_accounts: Optional[list[Account]] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
     start_dt, end_dt, period_days, norm_period = _period_bounds(period, now, start_date, end_date)
 
-    # Load full settled history (needed for MoM & recurring detection)
-    all_txs, cat_map, ingest_apply_map = await load_settled_workspace_transactions(db, workspace_id)
-    period_txs = [t for t in all_txs if start_dt <= as_utc(t.date) <= end_dt]
+    # Load full settled history once (reused when preloaded by caller)
+    if preloaded_data is not None:
+        all_txs, cat_map, ingest_apply_map = preloaded_data
+    else:
+        all_txs, cat_map, ingest_apply_map = await load_settled_workspace_transactions(db, workspace_id)
 
-    total_income_minor = sum(int(t.amount_minor) for t in period_txs if t.direction == "credit")
-    total_expenses_minor = sum(int(t.amount_minor) for t in period_txs if t.direction == "debit")
+    cur_month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    prev_month_start = shift_month_start(now.year, now.month, -1)
+
+    period_txs: list[Transaction] = []
+    total_income_minor = 0
+    total_expenses_minor = 0
+    cur_month_exp_minor = 0
+    prev_month_exp_minor = 0
+    cur_month_inc_minor = 0
+    prev_month_inc_minor = 0
+
+    for t in all_txs:
+        dt = as_utc(t.date)
+        amt = int(t.amount_minor)
+        is_credit = t.direction == "credit"
+        if start_dt <= dt <= end_dt:
+            period_txs.append(t)
+            if is_credit:
+                total_income_minor += amt
+            else:
+                total_expenses_minor += amt
+        if cur_month_start <= dt <= now:
+            if is_credit:
+                cur_month_inc_minor += amt
+            else:
+                cur_month_exp_minor += amt
+        elif prev_month_start <= dt < cur_month_start:
+            if is_credit:
+                prev_month_inc_minor += amt
+            else:
+                prev_month_exp_minor += amt
+
     net_cash_flow_minor = total_income_minor - total_expenses_minor
     savings_amount_minor = max(0, net_cash_flow_minor)
     savings_rate_pct = round((net_cash_flow_minor / total_income_minor) * 100.0, 1) if total_income_minor > 0 else 0.0
     average_daily_expenditure_minor = total_expenses_minor // max(1, period_days)
-
-    # Current calendar month vs previous calendar month
-    cur_month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
-    prev_month_start = shift_month_start(now.year, now.month, -1)
-
-    cur_month_exp_minor = sum(
-        int(t.amount_minor)
-        for t in all_txs
-        if t.direction == "debit" and cur_month_start <= as_utc(t.date) <= now
-    )
-    prev_month_exp_minor = sum(
-        int(t.amount_minor)
-        for t in all_txs
-        if t.direction == "debit" and prev_month_start <= as_utc(t.date) < cur_month_start
-    )
-    cur_month_inc_minor = sum(
-        int(t.amount_minor)
-        for t in all_txs
-        if t.direction == "credit" and cur_month_start <= as_utc(t.date) <= now
-    )
-    prev_month_inc_minor = sum(
-        int(t.amount_minor)
-        for t in all_txs
-        if t.direction == "credit" and prev_month_start <= as_utc(t.date) < cur_month_start
-    )
 
     exp_delta_minor = cur_month_exp_minor - prev_month_exp_minor
     exp_change_pct = (
@@ -439,9 +448,12 @@ async def compute_workspace_analytics(
         if t.raw_ingest_id and ingest_apply_map.get(t.raw_ingest_id) is False
     )
 
-    accounts = (
-        await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
-    ).scalars().all()
+    if preloaded_accounts is not None:
+        accounts = preloaded_accounts
+    else:
+        accounts = (
+            await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
+        ).scalars().all()
     liquid_balance_minor = sum(int(a.posted_balance_minor) for a in accounts)
 
     line_series = _build_line_series(

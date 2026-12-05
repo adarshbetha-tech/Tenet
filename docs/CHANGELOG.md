@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-05 — Efficiency, Code Quality, Security, Accessibility & Test Hardening (branch `fix/finsight-dashboard-sync`)
+- **Backend Efficiency:** Eliminated duplicate DB loads in `compute_workspace_analytics`, `compute_workspace_forecast`, `get_dashboard_summary`, and `compute_explainable_health_score` via preloaded context sharing; replaced ORM hydration in `GET /dashboard/income-vs-expense` with column projection; deduplicated unchanged 5-minute `FinancialHealthSnapshot` inserts on `GET /insights/health-score`; added `GZipMiddleware(minimum_size=1024)` in `app/main.py`.
+- **Code Quality:** Migrated `Settings` to Pydantic v2 `SettingsConfigDict`, replaced `datetime.utcnow()` in `recurring/detector.py`, `forecasting/engine.py`, and `test_security_audit.py`, configured `asyncio_default_fixture_loop_scope = function` in `pytest.ini` (warnings reduced `48 -> 1`).
+- **Frontend Efficiency & Accessibility:** Removed 24 unused npm packages (`@tanstack/react-query`, `react-hook-form`, `@hookform/resolvers`, `zod`, `framer-motion`, `tw-animate-css`, `date-fns`, `cn`), enabled `optimizePackageImports` (`lucide-react`, `recharts`), memoized derived state in `dashboard/page.tsx`, added WCAG 2.2 AA skip-to-main-content link + `<main id="main-content">` landmark in `(dashboard)/layout.tsx`, and added `aria-pressed` + `role="group"` on ownership scope filters.
+- **Security Headers:** Added `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store` on `/api/v1/auth` and `/api/v1/security` in `app/main.py` and `frontend/next.config.mjs`.
+- **Testing:** Added `backend/tests/test_efficiency_security_and_edge_cases.py` (`94 passed`, `compileall` `0`, `tsc --noEmit` `0`, `npm run lint` `0`, `npm run build` `65/65`).
+
 ### FinSight v2.0 Intelligence Upgrade (branch `feature/finsight-v2-intelligence`)
 - **Alembic `0012_finsight_v2_intelligence`:** Added `saved_simulations`, `receipts`, `receipt_items`, `transaction_category_allocations`, `financial_health_snapshots`, `proactive_insights`, `background_job_states`, and `notification_preferences`.
 - **Financial Digital Twin (`/api/v1/simulation/*`):** Implemented read-only scenario simulation (`preview`, `compare`, `templates`, `scenarios` CRUD) across Personal, Minor, Parent, and Business workspaces with seeded Monte Carlo uncertainty and zero balance/ledger mutation.

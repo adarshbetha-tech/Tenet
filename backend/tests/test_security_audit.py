@@ -1,5 +1,5 @@
 import pytest
-from datetime import datetime
+from datetime import datetime, timezone
 
 def test_audit_log_structure():
     log_entry = {
@@ -7,7 +7,7 @@ def test_audit_log_structure():
         "entity_type": "raw_ingest",
         "entity_id": "ing_01",
         "ip_address": "106.51.24.112",
-        "created_at": datetime.utcnow().isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
     assert log_entry["action"] == "IMPORT_STATEMENT"
     assert "raw_ingest" in log_entry["entity_type"]

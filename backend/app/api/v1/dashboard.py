@@ -3,11 +3,15 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
 from app.api.deps import WorkspaceContext, get_active_workspace_context
 from app.core.money import paise_to_rupees
 from app.db.session import get_db
+from app.models.entities import Account, Transaction
 from app.services.intelligence.analytics_service import (
+    VALID_EXCLUDED_SOURCES,
+    VALID_SETTLED_STATUSES,
     as_utc,
     compute_workspace_analytics,
     load_settled_workspace_transactions,
@@ -65,8 +69,24 @@ async def get_dashboard_summary(
     db: AsyncSession = Depends(get_db),
 ):
     eff_period = period or ("daily" if days == 1 else ("weekly" if days == 7 else ("yearly" if days >= 360 else "monthly")))
-    analytics = await compute_workspace_analytics(db, ctx.workspace.id, period=eff_period)
-    forecast = await compute_workspace_forecast(db, ctx.workspace.id)
+    preloaded_data = await load_settled_workspace_transactions(db, ctx.workspace.id)
+    preloaded_accounts = (
+        await db.execute(select(Account).where(Account.workspace_id == ctx.workspace.id, Account.is_active == True))
+    ).scalars().all()
+    analytics = await compute_workspace_analytics(
+        db,
+        ctx.workspace.id,
+        period=eff_period,
+        preloaded_data=preloaded_data,
+        preloaded_accounts=list(preloaded_accounts),
+    )
+    forecast = await compute_workspace_forecast(
+        db,
+        ctx.workspace.id,
+        preloaded_txs=preloaded_data[0],
+        preloaded_accounts=list(preloaded_accounts),
+        preloaded_recurring=analytics["recurring_vs_discretionary"]["recurring_patterns"],
+    )
 
     month_end_minor = int(forecast.get("month_end_balance_minor", analytics["current_liquid_balance_minor"]))
     series = analytics["line_series"]
@@ -153,20 +173,29 @@ async def get_income_vs_expense_chart(
         )
 
     earliest_date = datetime(month_data[0]["year"], month_data[0]["month"], 1, tzinfo=timezone.utc)
-    transactions, _, _ = await load_settled_workspace_transactions(
-        db, ctx.workspace.id, start_date=earliest_date, end_date=now
-    )
+    rows = (
+        await db.execute(
+            select(Transaction.date, Transaction.direction, Transaction.amount_minor).where(
+                Transaction.workspace_id == ctx.workspace.id,
+                Transaction.is_deleted == False,
+                Transaction.status.in_(list(VALID_SETTLED_STATUSES)),
+                Transaction.source.notin_(list(VALID_EXCLUDED_SOURCES)),
+                Transaction.date >= earliest_date,
+                Transaction.date <= now,
+            )
+        )
+    ).all()
 
     bucket_map = {(e["year"], e["month"]): e for e in month_data}
-    for t in transactions:
-        dt = as_utc(t.date)
+    for tx_date, direction, amount_minor in rows:
+        dt = as_utc(tx_date)
         entry = bucket_map.get((dt.year, dt.month))
         if not entry:
             continue
-        if t.direction == "credit":
-            entry["income_minor"] += int(t.amount_minor)
+        if direction == "credit":
+            entry["income_minor"] += int(amount_minor)
         else:
-            entry["expense_minor"] += int(t.amount_minor)
+            entry["expense_minor"] += int(amount_minor)
 
     return [
         {

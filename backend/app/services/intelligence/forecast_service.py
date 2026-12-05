@@ -74,19 +74,27 @@ async def compute_workspace_forecast(
     what_if_spend_reduction_pct: float = 0.0,
     shortage_threshold_minor: int = DEFAULT_LOW_BALANCE_RESERVE_MINOR,
     reference_now: Optional[datetime] = None,
+    preloaded_txs: Optional[list] = None,
+    preloaded_accounts: Optional[list[Account]] = None,
+    preloaded_recurring: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     now = reference_now or datetime.now(timezone.utc)
     ninety_days_ago = now - timedelta(days=90)
 
-    accounts = (
-        await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
-    ).scalars().all()
+    if preloaded_accounts is not None:
+        accounts = preloaded_accounts
+    else:
+        accounts = (
+            await db.execute(select(Account).where(Account.workspace_id == workspace_id, Account.is_active == True))
+        ).scalars().all()
     current_balance_minor = sum(int(a.posted_balance_minor) for a in accounts)
     current_balance = paise_to_rupees(current_balance_minor)
 
-    txs, _, _ = await load_settled_workspace_transactions(
-        db, workspace_id, start_date=ninety_days_ago, end_date=now
-    )
+    if preloaded_txs is not None:
+        all_txs = preloaded_txs
+    else:
+        all_txs, _, _ = await load_settled_workspace_transactions(db, workspace_id)
+    txs = [t for t in all_txs if ninety_days_ago <= as_utc(t.date) <= now]
     distinct_days = {as_utc(t.date).date() for t in txs}
 
     if len(txs) < 3 or len(distinct_days) < 7:
@@ -119,20 +127,22 @@ async def compute_workspace_forecast(
             "timeline": [],
         }
 
-    # Build recurring patterns strictly from settled workspace history
-    all_txs, _, _ = await load_settled_workspace_transactions(db, workspace_id)
-    tx_dicts = [
-        {
-            "id": t.id,
-            "payee_merchant": t.payee_merchant,
-            "amount": paise_to_rupees(t.signed_amount_minor),
-            "direction": t.direction,
-            "date": as_utc(t.date).replace(tzinfo=None),
-            "description": t.description or "",
-        }
-        for t in all_txs
-    ]
-    recurring_items = recurring_detector.detect_recurring_patterns(tx_dicts)
+    # Build recurring patterns strictly from settled workspace history (reuse if precomputed)
+    if preloaded_recurring is not None:
+        recurring_items = preloaded_recurring
+    else:
+        tx_dicts = [
+            {
+                "id": t.id,
+                "payee_merchant": t.payee_merchant,
+                "amount": paise_to_rupees(t.signed_amount_minor),
+                "direction": t.direction,
+                "date": as_utc(t.date).replace(tzinfo=None),
+                "description": t.description or "",
+            }
+            for t in all_txs
+        ]
+        recurring_items = recurring_detector.detect_recurring_patterns(tx_dicts)
     recurring_payees = {r["payee_merchant"].strip().lower() for r in recurring_items}
 
     first_day = min(distinct_days)
