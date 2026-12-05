@@ -229,7 +229,7 @@ export default function BudgetsPage() {
               type="number"
               min="1"
               step="1"
-              placeholder="e.g. 15000"
+              placeholder="Enter monthly budget limit (INR)"
               value={limitInr}
               onChange={(e) => setLimitInr(e.target.value)}
               className="h-9 text-xs font-mono"

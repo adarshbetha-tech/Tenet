@@ -23,6 +23,12 @@ import {
   parentMinorApi,
   type ParentDashboardResponse,
 } from "@/lib/api";
+import {
+  RECHARTS_AXIS_STROKE,
+  RECHARTS_GRID_STROKE,
+  RECHARTS_TICK_STYLE,
+  RECHARTS_TOOLTIP_STYLE,
+} from "@/lib/chart-theme";
 import { formatINR } from "@/lib/utils";
 
 export default function ParentAnalyticsPage() {
@@ -170,17 +176,19 @@ export default function ParentAnalyticsPage() {
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={dailyTrend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} />
-                    <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={11} />
-                    <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={RECHARTS_GRID_STROKE} opacity={0.55} />
+                    <XAxis
+                      dataKey="date"
+                      stroke={RECHARTS_AXIS_STROKE}
+                      tick={RECHARTS_TICK_STYLE}
+                    />
+                    <YAxis
+                      stroke={RECHARTS_AXIS_STROKE}
+                      tick={RECHARTS_TICK_STYLE}
+                    />
                     <Tooltip
                       formatter={(v: unknown) => formatINR(Number(v || 0))}
-                      contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        borderColor: "hsl(var(--border))",
-                        borderRadius: "0.75rem",
-                        fontSize: "12px",
-                      }}
+                      contentStyle={RECHARTS_TOOLTIP_STYLE}
                     />
                     <Line type="monotone" dataKey="spend" name="Daily Spend" stroke="#38bdf8" strokeWidth={2.5} />
                   </LineChart>

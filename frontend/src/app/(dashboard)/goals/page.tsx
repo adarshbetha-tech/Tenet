@@ -158,7 +158,7 @@ export default function GoalsPage() {
             <label htmlFor="goal-name" className="text-[11px] font-medium text-muted-foreground">Goal Name</label>
             <Input
               id="goal-name"
-              placeholder="e.g. Emergency Reserve"
+              placeholder="Enter savings goal name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="h-9 text-xs"
@@ -171,7 +171,7 @@ export default function GoalsPage() {
               type="number"
               min="1"
               step="1"
-              placeholder="50000"
+              placeholder="Enter target amount (INR)"
               value={targetInr}
               onChange={(e) => setTargetInr(e.target.value)}
               className="h-9 text-xs font-mono"

@@ -206,7 +206,7 @@ export default function BusinessInventoryPage() {
           <Plus className="h-4 w-4 text-primary" /> Add Product SKU
         </h2>
         <form onSubmit={handleCreateSku} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <Input placeholder="SKU (e.g. COFFEE-500G)" value={sku} onChange={(e) => setSku(e.target.value)} required />
+          <Input placeholder="Enter item SKU code" value={sku} onChange={(e) => setSku(e.target.value)} required />
           <Input placeholder="Product Name" value={name} onChange={(e) => setName(e.target.value)} required />
           <Input type="number" step="0.01" min="0" placeholder="Unit Cost (INR)" value={costRupees} onChange={(e) => setCostRupees(e.target.value)} required />
           <Input type="number" step="0.01" min="0" placeholder="Selling Price (INR)" value={priceRupees} onChange={(e) => setPriceRupees(e.target.value)} required />

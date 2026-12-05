@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceAccount } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { formatAccountTypeLabel, getOwnershipMeta } from "@/lib/account-types";
 import { formatInrCompactFromMinor, getBankAccent } from "./formatters";
 
 export function BankCardsGrid({
@@ -39,12 +40,15 @@ export function BankCardsGrid({
       if (workspaceId) {
         headers.set("X-Workspace-Id", workspaceId);
       }
-      const res = await fetch("/api/proxy/transactions/export", {
-        method: "GET",
-        headers,
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      const res = await fetch(
+        `/api/proxy/transactions/export?account_id=${encodeURIComponent(acc.id)}`,
+        {
+          method: "GET",
+          headers,
+          credentials: "same-origin",
+          cache: "no-store",
+        }
+      );
       if (!res.ok) {
         throw new Error("Export failed");
       }
@@ -73,7 +77,7 @@ export function BankCardsGrid({
         <div className="space-y-1 text-center sm:text-left">
           <h3 className="text-sm font-semibold">No Bank Accounts Added</h3>
           <p className="text-xs text-muted-foreground">
-            Create a simulated bank account to track balances and export CSV statements.
+            Link a bank account to track balances, classify ownership, and export statements.
           </p>
         </div>
         <Link href="/accounts">
@@ -87,8 +91,9 @@ export function BankCardsGrid({
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {accounts.slice(0, 2).map((acc) => {
+      {accounts.map((acc) => {
         const accent = getBankAccent(acc.bank_name || acc.account_name);
+        const ownMeta = getOwnershipMeta(acc.ownership_type);
         const rows = [
           {
             label: "ACCOUNT NUMBER",
@@ -97,7 +102,12 @@ export function BankCardsGrid({
           },
           {
             label: "ACCOUNT TYPE",
-            value: (acc.account_type || "savings").toUpperCase(),
+            value: formatAccountTypeLabel(acc.account_type).toUpperCase(),
+            copyable: false,
+          },
+          {
+            label: "OWNERSHIP",
+            value: ownMeta.label.toUpperCase(),
             copyable: false,
           },
           {
@@ -133,11 +143,11 @@ export function BankCardsGrid({
                     {acc.bank_name || acc.account_name}
                   </h3>
                 </div>
-                {acc.is_simulated && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
-                    Demo
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={cn("text-[10px] font-mono px-2 py-0.5 rounded-full border", ownMeta.badgeClass)}>
+                    {ownMeta.label}
                   </span>
-                )}
+                </div>
               </div>
 
               <p className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-foreground">

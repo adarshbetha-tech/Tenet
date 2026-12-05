@@ -1,5 +1,18 @@
 export type WorkspaceType = "personal" | "minor" | "parent" | "business";
 
+export type AccountOwnershipType = "personal" | "family" | "joint";
+export type BankAccountType =
+  | "savings"
+  | "current"
+  | "salary"
+  | "joint"
+  | "fixed_deposit"
+  | "recurring_deposit"
+  | "credit_card"
+  | "wallet"
+  | "cash";
+export type DataScopeFilter = "all" | "real" | "demo";
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -7,6 +20,7 @@ export interface AuthUser {
   role: string;
   phone_number?: string | null;
   is_totp_enabled?: boolean;
+  onboarding_completed_at?: string | null;
   onboarding_status?: "in_progress" | "completed" | string;
   onboarding_step?: number;
   onboarding_metadata?: Record<string, unknown>;
@@ -23,23 +37,23 @@ export interface WorkspaceSummary {
   profile_metadata?: Record<string, unknown>;
 }
 
-export type AccountOwnershipType = "personal" | "family" | "joint";
-
 export interface WorkspaceAccount {
   id: string;
   workspace_id: string;
   account_name: string;
   bank_name: string;
   account_number_mask: string;
-  account_type: string;
+  account_type: BankAccountType | string;
   ownership_type?: AccountOwnershipType;
   available_balance_minor: number;
   posted_balance_minor: number;
   balance: number;
+  available_balance?: number;
   currency: string;
   is_simulated?: boolean;
   is_demo?: boolean;
   integration_provider?: string | null;
+  external_account_ref?: string | null;
   is_active?: boolean;
   nickname?: string | null;
   account_holder_name?: string | null;
@@ -55,6 +69,9 @@ export interface SessionPayload {
   user: AuthUser;
   workspaces: WorkspaceSummary[];
   accounts: WorkspaceAccount[];
+  needsOnboarding?: boolean;
+  hasDemoAccounts?: boolean;
+  hasRealAccounts?: boolean;
   activeWorkspaceId: string | null;
 }
 
@@ -149,15 +166,24 @@ export async function apiRequest<T>(
 export const authApi = {
   getSession: () => apiRequest<SessionPayload>("/api/auth/session"),
   login: (payload: { email: string; password: string }) =>
-    apiRequest<{ user: AuthUser; workspaces: WorkspaceSummary[]; activeWorkspaceId: string | null }>(
-      "/api/auth/login",
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    apiRequest<{
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+      accounts?: WorkspaceAccount[];
+      needsOnboarding?: boolean;
+      hasDemoAccounts?: boolean;
+      hasRealAccounts?: boolean;
+      activeWorkspaceId: string | null;
+    }>("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   register: (payload: { full_name: string; email: string; password: string; phone_number?: string }) =>
-    apiRequest<{ user: AuthUser; workspaces: WorkspaceSummary[]; activeWorkspaceId: string | null }>(
-      "/api/auth/register",
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    apiRequest<{
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+      accounts?: WorkspaceAccount[];
+      needsOnboarding?: boolean;
+      isNewUser?: boolean;
+      activeWorkspaceId: string | null;
+    }>("/api/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   requestOtp: (payload: { phone_number: string; purpose: "login" | "register"; email?: string }) =>
     apiRequest<{
       challenge_id: string;
@@ -258,13 +284,14 @@ export const authApi = {
     apiRequest<{
       user: AuthUser;
       workspaces: WorkspaceSummary[];
+      accounts?: WorkspaceAccount[];
+      needsOnboarding?: boolean;
+      hasDemoAccounts?: boolean;
+      hasRealAccounts?: boolean;
       activeWorkspaceId: string | null;
       is_new_user?: boolean;
       onboarding?: { status: string; step: number; metadata?: Record<string, unknown> } | null;
-    }>(
-      "/api/auth/otp/verify-login",
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    }>("/api/auth/otp/verify-login", { method: "POST", body: JSON.stringify(payload) }),
   verifyOtpRegister: (payload: {
     full_name: string;
     phone_number: string;
@@ -273,10 +300,18 @@ export const authApi = {
     otp_code: string;
     email?: string;
   }) =>
-    apiRequest<{ user: AuthUser; workspaces: WorkspaceSummary[]; activeWorkspaceId: string | null }>(
-      "/api/auth/otp/verify-register",
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    apiRequest<{
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+      accounts?: WorkspaceAccount[];
+      needsOnboarding?: boolean;
+      isNewUser?: boolean;
+      activeWorkspaceId: string | null;
+    }>("/api/auth/otp/verify-register", { method: "POST", body: JSON.stringify(payload) }),
+  completeOnboarding: () =>
+    apiRequest<{ success: boolean; onboarding_completed_at: string }>("/api/proxy/auth/complete-onboarding", {
+      method: "POST",
+    }),
   logout: () => apiRequest<{ success: boolean }>("/api/auth/logout", { method: "POST" }),
   setActiveWorkspace: (workspace_id: string) =>
     apiRequest<{ workspace: WorkspaceSummary; activeWorkspaceId: string }>(
@@ -327,11 +362,13 @@ export const workspaceApi = {
       "/api/proxy/workspaces/onboard-profile",
       { method: "POST", body: JSON.stringify(payload) }
     ),
-  getAccounts: (wsId: string, opts?: { ownershipType?: AccountOwnershipType | "all" }) => {
+  getAccounts: (
+    wsId: string,
+    opts?: { ownershipType?: AccountOwnershipType | "all"; dataScope?: DataScopeFilter }
+  ) => {
     const qs = new URLSearchParams();
-    if (opts?.ownershipType && opts.ownershipType !== "all") {
-      qs.set("ownership_type", opts.ownershipType);
-    }
+    if (opts?.ownershipType && opts.ownershipType !== "all") qs.set("ownership_type", opts.ownershipType);
+    if (opts?.dataScope && opts.dataScope !== "all") qs.set("data_scope", opts.dataScope);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return apiRequest<WorkspaceAccount[]>(`/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts${suffix}`, {
       workspaceId: wsId,
@@ -347,6 +384,8 @@ export const workspaceApi = {
       ownership_type?: AccountOwnershipType;
       initial_balance_minor?: number;
       is_demo?: boolean;
+      integration_provider?: string;
+      external_account_ref?: string;
       nickname?: string;
       account_holder_name?: string;
       ifsc_code?: string;
@@ -360,11 +399,6 @@ export const workspaceApi = {
       headers: { "Idempotency-Key": makeIdempotencyKey("acc-create") },
       body: JSON.stringify(payload),
     }),
-  disconnectAccount: (wsId: string, accountId: string) =>
-    apiRequest<{ success: boolean; account: WorkspaceAccount; revoked_consents: number }>(
-      `/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts/${encodeURIComponent(accountId)}/disconnect`,
-      { method: "POST", workspaceId: wsId }
-    ),
   updateAccount: (
     wsId: string,
     accountId: string,
@@ -384,6 +418,11 @@ export const workspaceApi = {
         workspaceId: wsId,
         body: JSON.stringify(payload),
       }
+    ),
+  disconnectAccount: (wsId: string, accountId: string) =>
+    apiRequest<{ success: boolean; account: WorkspaceAccount; revoked_consents: number }>(
+      `/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts/${encodeURIComponent(accountId)}/disconnect`,
+      { method: "POST", workspaceId: wsId }
     ),
   listLinkedMinors: (parentWsId: string) =>
     apiRequest<Array<Record<string, unknown>>>(
@@ -664,6 +703,7 @@ export interface RecommendationItem {
   recommended_budget_minor?: number;
   additional_monthly_minor?: number;
   shortfall_amount_minor?: number;
+  evidence?: Record<string, unknown>;
   suggested_goal?: {
     name: string;
     target_amount_minor: number;
@@ -774,13 +814,24 @@ export interface CategoryRecord {
   monthly_budget: number;
 }
 
+export interface TransactionAccountSummary {
+  id: string;
+  account_name: string;
+  bank_name: string;
+  account_number_mask: string;
+  account_type: string;
+  ownership_type: string;
+}
+
 export interface TransactionRecord {
   id: string;
   workspace_id: string;
   account_id: string;
+  account?: TransactionAccountSummary | null;
   date: string;
   amount_minor: number;
   signed_amount_minor?: number;
+  balance_after_minor?: number | null;
   amount: number;
   direction: string;
   txn_type: string;
@@ -1032,27 +1083,54 @@ export const analyticsApi = {
     wsId: string,
     period: AnalyticsPeriod = "monthly",
     startDate?: string,
-    endDate?: string
+    endDate?: string,
+    opts?: { ownershipType?: AccountOwnershipType | "all"; dataScope?: DataScopeFilter }
   ) => {
     const qs = new URLSearchParams({ period });
     if (startDate) qs.set("start_date", startDate);
     if (endDate) qs.set("end_date", endDate);
+    if (opts?.ownershipType && opts.ownershipType !== "all") qs.set("ownership_type", opts.ownershipType);
+    if (opts?.dataScope && opts.dataScope !== "all") qs.set("data_scope", opts.dataScope);
     return apiRequest<AnalyticsResponse>(`/api/proxy/dashboard/analytics?${qs.toString()}`, {
       workspaceId: wsId,
     });
   },
-  getRecurring: (wsId: string) =>
-    apiRequest<RecurringPatternItem[]>("/api/proxy/insights/recurring", { workspaceId: wsId }),
-  getAnomalies: (wsId: string, lookbackDays = 30) =>
-    apiRequest<{ workspace_id: string; lookback_days: number; total: number; items: AnomalyItem[] }>(
-      `/api/proxy/insights/anomalies?lookback_days=${lookbackDays}`,
+  getRecurring: (
+    wsId: string,
+    opts?: { ownershipType?: AccountOwnershipType | "all"; dataScope?: DataScopeFilter }
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.ownershipType && opts.ownershipType !== "all") qs.set("ownership_type", opts.ownershipType);
+    if (opts?.dataScope && opts.dataScope !== "all") qs.set("data_scope", opts.dataScope);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<RecurringPatternItem[]>(`/api/proxy/insights/recurring${suffix}`, { workspaceId: wsId });
+  },
+  getAnomalies: (
+    wsId: string,
+    lookbackDays = 30,
+    opts?: { ownershipType?: AccountOwnershipType | "all"; dataScope?: DataScopeFilter }
+  ) => {
+    const qs = new URLSearchParams({ lookback_days: String(lookbackDays) });
+    if (opts?.ownershipType && opts.ownershipType !== "all") qs.set("ownership_type", opts.ownershipType);
+    if (opts?.dataScope && opts.dataScope !== "all") qs.set("data_scope", opts.dataScope);
+    return apiRequest<{ workspace_id: string; lookback_days: number; total: number; items: AnomalyItem[] }>(
+      `/api/proxy/insights/anomalies?${qs.toString()}`,
       { workspaceId: wsId }
-    ),
-  getRecommendations: (wsId: string) =>
-    apiRequest<{ workspace_id: string; status: string; total: number; recommendations: RecommendationItem[] }>(
-      "/api/proxy/insights/recommendations",
+    );
+  },
+  getRecommendations: (
+    wsId: string,
+    opts?: { ownershipType?: AccountOwnershipType | "all"; dataScope?: DataScopeFilter }
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.ownershipType && opts.ownershipType !== "all") qs.set("ownership_type", opts.ownershipType);
+    if (opts?.dataScope && opts.dataScope !== "all") qs.set("data_scope", opts.dataScope);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<{ workspace_id: string; status: string; total: number; recommendations: RecommendationItem[] }>(
+      `/api/proxy/insights/recommendations${suffix}`,
       { workspaceId: wsId }
-    ),
+    );
+  },
   getForecast: (wsId: string, whatIfSpendReductionPct = 0, shortageThresholdMinor = 1_000_000) => {
     const qs = new URLSearchParams({
       what_if_spend_reduction_pct: String(whatIfSpendReductionPct),
@@ -1062,8 +1140,16 @@ export const analyticsApi = {
       workspaceId: wsId,
     });
   },
-  getHealthScore: (wsId: string) =>
-    apiRequest<HealthScoreResponse>("/api/proxy/insights/health-score", { workspaceId: wsId }),
+  getHealthScore: (
+    wsId: string,
+    opts?: { ownershipType?: AccountOwnershipType | "all"; dataScope?: DataScopeFilter }
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.ownershipType && opts.ownershipType !== "all") qs.set("ownership_type", opts.ownershipType);
+    if (opts?.dataScope && opts.dataScope !== "all") qs.set("data_scope", opts.dataScope);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<HealthScoreResponse>(`/api/proxy/insights/health-score${suffix}`, { workspaceId: wsId });
+  },
 };
 
 export const budgetsApi = {
@@ -1180,29 +1266,72 @@ export const goalsApi = {
     }),
 };
 
-export const transactionsApi = {
-  list: (
-    wsId: string,
-    params: {
-      search?: string;
-      txn_type?: string;
-      category_id?: string;
-      needs_review?: boolean;
-      limit?: number;
-      page?: number;
-    } = {}
-  ) => {
-    const qs = new URLSearchParams();
-    if (params.search) qs.set("search", params.search);
-    if (params.txn_type) qs.set("txn_type", params.txn_type);
-    if (params.category_id) qs.set("category_id", params.category_id);
-    if (params.needs_review !== undefined) qs.set("needs_review", String(params.needs_review));
+export interface TransactionFilterParams {
+  search?: string;
+  account_id?: string;
+  ownership_type?: string;
+  account_type?: string;
+  txn_type?: string;
+  category_id?: string;
+  needs_review?: boolean;
+  is_flagged?: boolean;
+  anomaly_only?: boolean;
+  status?: string;
+  start_date?: string;
+  end_date?: string;
+  min_amount?: number;
+  max_amount?: number;
+  sort_by?: "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
+  limit?: number;
+  page?: number;
+}
+
+export function buildTransactionFilterQuery(
+  params: TransactionFilterParams = {},
+  options: { includePagination?: boolean } = {}
+): string {
+  const qs = new URLSearchParams();
+  if (params.search) qs.set("search", params.search);
+  if (params.account_id) qs.set("account_id", params.account_id);
+  if (params.ownership_type && params.ownership_type !== "all") {
+    qs.set("ownership_type", params.ownership_type);
+  }
+  if (params.account_type && params.account_type !== "all") {
+    qs.set("account_type", params.account_type);
+  }
+  if (params.txn_type) qs.set("txn_type", params.txn_type);
+  if (params.category_id) qs.set("category_id", params.category_id);
+  if (params.needs_review !== undefined) qs.set("needs_review", String(params.needs_review));
+  if (params.is_flagged !== undefined) qs.set("is_flagged", String(params.is_flagged));
+  if (params.anomaly_only !== undefined) qs.set("anomaly_only", String(params.anomaly_only));
+  if (params.status) qs.set("status", params.status);
+  if (params.start_date) qs.set("start_date", params.start_date);
+  if (params.end_date) qs.set("end_date", params.end_date);
+  if (params.min_amount !== undefined) qs.set("min_amount", String(params.min_amount));
+  if (params.max_amount !== undefined) qs.set("max_amount", String(params.max_amount));
+  if (params.sort_by) qs.set("sort_by", params.sort_by);
+  if (options.includePagination !== false) {
     qs.set("limit", String(params.limit ?? 50));
     qs.set("page", String(params.page ?? 1));
-    return apiRequest<{ items: TransactionRecord[]; total: number; page: number; limit: number }>(
-      `/api/proxy/transactions/?${qs.toString()}`,
-      { workspaceId: wsId }
-    );
+  }
+  return qs.toString();
+}
+
+export const transactionsApi = {
+  list: (wsId: string, params: TransactionFilterParams = {}) => {
+    const query = buildTransactionFilterQuery(params, { includePagination: true });
+    return apiRequest<{
+      items: TransactionRecord[];
+      total: number;
+      page: number;
+      limit: number;
+      pages?: number;
+      summary?: {
+        total_debit_minor: number;
+        total_credit_minor: number;
+        net_minor: number;
+      };
+    }>(`/api/proxy/transactions/?${query}`, { workspaceId: wsId });
   },
   getCategories: (wsId: string) =>
     apiRequest<CategoryRecord[]>("/api/proxy/transactions/categories", { workspaceId: wsId }),
@@ -2269,6 +2398,214 @@ export const importApi = {
     ),
 };
 
+export interface BankingInstitution {
+  code: string;
+  name: string;
+  ifsc_prefix: string;
+  supports_account_discovery: boolean;
+  supports_statement_import: boolean;
+  supported_account_types: string[];
+  integration_mode: string;
+}
+
+export interface BankingDiscoveredAccount {
+  institution_code: string;
+  bank_name: string;
+  account_name: string;
+  account_number_mask: string;
+  suggested_account_type: string;
+  supports_auto_classification: boolean;
+  available_balance_minor: number;
+  posted_balance_minor: number;
+  currency: string;
+  integration_provider: string;
+  external_account_ref: string;
+  retrieved_at: string;
+}
+
+export const bankingApi = {
+  getInstitutions: () =>
+    apiRequest<{
+      supported_account_types: string[];
+      supported_ownership_types: AccountOwnershipType[];
+      institutions: BankingInstitution[];
+    }>("/api/proxy/banking/institutions"),
+  discover: (payload: {
+    institution_code: string;
+    account_number_hint: string;
+    account_type?: string;
+    opening_balance_minor?: number;
+  }) =>
+    apiRequest<{
+      requires_explicit_ownership_classification: boolean;
+      accounts: BankingDiscoveredAccount[];
+    }>("/api/proxy/banking/discover", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  connectAccounts: (
+    wsId: string,
+    payload: {
+      accounts: Array<{
+        account_name: string;
+        bank_name: string;
+        account_number_mask: string;
+        account_type: string;
+        ownership_type: AccountOwnershipType;
+        initial_balance_minor: number;
+        integration_provider?: string;
+        external_account_ref?: string;
+      }>;
+      mark_onboarding_complete?: boolean;
+    }
+  ) =>
+    apiRequest<{
+      connected_count: number;
+      onboarding_completed: boolean;
+      accounts: WorkspaceAccount[];
+    }>(`/api/proxy/banking/workspaces/${encodeURIComponent(wsId)}/connect`, {
+      method: "POST",
+      workspaceId: wsId,
+      headers: { "Idempotency-Key": makeIdempotencyKey("bank-connect") },
+      body: JSON.stringify(payload),
+    }),
+};
+
+export const demoApi = {
+  seed: (wsId: string) =>
+    apiRequest<{ success: boolean; workspace_id: string; account_id?: string; is_demo: boolean; message: string }>(
+      "/api/proxy/demo/seed",
+      { method: "POST", workspaceId: wsId }
+    ),
+  clear: (wsId: string) =>
+    apiRequest<{ success: boolean; removed_accounts: number; removed_transactions: number }>(
+      "/api/proxy/demo/clear",
+      { method: "DELETE", workspaceId: wsId }
+    ),
+};
+
+export interface FamilyContributionRecord {
+  id: string;
+  shared_expense_id?: string | null;
+  member_user_id?: string | null;
+  member_name: string;
+  member_role: string;
+  target_share_minor: number;
+  target_share: number;
+  contributed_minor: number;
+  contributed: number;
+  remaining_minor: number;
+  status: "pending" | "partial" | "settled" | string;
+  contributed_at?: string | null;
+  notes?: string | null;
+}
+
+export interface FamilySharedExpenseRecord {
+  id: string;
+  title: string;
+  category_name: string;
+  account_id?: string | null;
+  paid_by_name: string;
+  total_amount_minor: number;
+  total_amount: number;
+  contributed_minor: number;
+  contributed: number;
+  remaining_minor: number;
+  split_mode: string;
+  status: "active" | "settled" | string;
+  expense_date: string;
+  notes?: string | null;
+  contributions: FamilyContributionRecord[];
+}
+
+export interface FamilyOverviewResponse {
+  workspace_id: string;
+  workspace_name: string;
+  shared_accounts: WorkspaceAccount[];
+  family_balance_minor: number;
+  family_balance: number;
+  members: Array<{ user_id: string; name: string; email: string; role: string; source: string }>;
+  linked_minors_count: number;
+  member_contributions_summary: Array<{
+    member_name: string;
+    member_role: string;
+    total_share_minor: number;
+    total_contributed_minor: number;
+    pending_minor: number;
+    contributions_count: number;
+    total_share: number;
+    total_contributed: number;
+    pending: number;
+  }>;
+  shared_expenses: FamilySharedExpenseRecord[];
+  standalone_contributions: Array<{
+    id: string;
+    member_name: string;
+    member_role: string;
+    target_share_minor: number;
+    contributed_minor: number;
+    status: string;
+    notes?: string | null;
+    created_at: string;
+  }>;
+  summary: {
+    total_shared_expenses_minor: number;
+    total_shared_expenses: number;
+    total_contributed_minor: number;
+    total_contributed: number;
+    total_pending_minor: number;
+    total_pending: number;
+    shared_accounts_count: number;
+    members_tracked: number;
+  };
+}
+
+export const familyApi = {
+  getOverview: (wsId: string) =>
+    apiRequest<FamilyOverviewResponse>("/api/proxy/family/overview", { workspaceId: wsId }),
+  addMember: (
+    wsId: string,
+    payload: { full_name: string; role?: string; monthly_contribution_target_minor?: number }
+  ) =>
+    apiRequest<Record<string, unknown>>("/api/proxy/family/members", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  createSharedExpense: (
+    wsId: string,
+    payload: {
+      title: string;
+      category_name?: string;
+      total_amount_minor: number;
+      account_id?: string | null;
+      paid_by_name?: string;
+      split_mode?: "equal" | "custom" | "percentage";
+      notes?: string;
+      shares: Array<{
+        member_name: string;
+        member_role?: string;
+        target_share_minor?: number;
+        already_contributed_minor?: number;
+      }>;
+    }
+  ) =>
+    apiRequest<Record<string, unknown>>("/api/proxy/family/shared-expenses", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  recordContribution: (wsId: string, contributionId: string, amountMinor: number, notes?: string) =>
+    apiRequest<Record<string, unknown>>(
+      `/api/proxy/family/contributions/${encodeURIComponent(contributionId)}/record`,
+      {
+        method: "POST",
+        workspaceId: wsId,
+        body: JSON.stringify({ amount_minor: amountMinor, notes }),
+      }
+    ),
+};
+
 export interface DiscoveredBankAccount {
   account_ref: string;
   bank_name: string;
@@ -2381,6 +2718,7 @@ export const aaApi = {
       }
     ),
 };
+
 
 // =====================================================================
 // FinSight v2.0 Intelligence APIs (Digital Twin, Proactive, Receipts, Health, Parental Risk)
@@ -2598,124 +2936,5 @@ export const parentRiskApi = {
         minorWsId
       )}/risk-assessment?amount_minor=${amountMinor}&payee_merchant=${encodeURIComponent(payeeMerchant)}`,
       { workspaceId: wsId }
-    ),
-};
-
-export interface FamilyContributionRecord {
-  id: string;
-  member_name: string;
-  member_role: string;
-  target_share_minor: number;
-  contributed_minor: number;
-  remaining_minor: number;
-  target_share: number;
-  contributed: number;
-  status: string;
-  notes?: string | null;
-}
-
-export interface FamilySharedExpenseRecord {
-  id: string;
-  title: string;
-  category_name: string;
-  account_id?: string | null;
-  paid_by_name: string;
-  total_amount_minor: number;
-  total_amount: number;
-  contributed_minor: number;
-  contributed: number;
-  remaining_minor: number;
-  split_mode: string;
-  status: "active" | "settled" | string;
-  expense_date: string;
-  notes?: string | null;
-  contributions: FamilyContributionRecord[];
-}
-
-export interface FamilyOverviewResponse {
-  workspace_id: string;
-  workspace_name: string;
-  shared_accounts: WorkspaceAccount[];
-  family_balance_minor: number;
-  family_balance: number;
-  members: Array<{ user_id: string; name: string; email: string; role: string; source: string }>;
-  linked_minors_count: number;
-  member_contributions_summary: Array<{
-    member_name: string;
-    member_role: string;
-    total_share_minor: number;
-    total_contributed_minor: number;
-    pending_minor: number;
-    contributions_count: number;
-    total_share: number;
-    total_contributed: number;
-    pending: number;
-  }>;
-  shared_expenses: FamilySharedExpenseRecord[];
-  standalone_contributions: Array<{
-    id: string;
-    member_name: string;
-    member_role: string;
-    target_share_minor: number;
-    contributed_minor: number;
-    status: string;
-    notes?: string | null;
-    created_at: string;
-  }>;
-  summary: {
-    total_shared_expenses_minor: number;
-    total_shared_expenses: number;
-    total_contributed_minor: number;
-    total_contributed: number;
-    total_pending_minor: number;
-    total_pending: number;
-    shared_accounts_count: number;
-    members_tracked: number;
-  };
-}
-
-export const familyApi = {
-  getOverview: (wsId: string) =>
-    apiRequest<FamilyOverviewResponse>("/api/proxy/family/overview", { workspaceId: wsId }),
-  addMember: (
-    wsId: string,
-    payload: { full_name: string; role?: string; monthly_contribution_target_minor?: number }
-  ) =>
-    apiRequest<Record<string, unknown>>("/api/proxy/family/members", {
-      method: "POST",
-      workspaceId: wsId,
-      body: JSON.stringify(payload),
-    }),
-  createSharedExpense: (
-    wsId: string,
-    payload: {
-      title: string;
-      category_name?: string;
-      total_amount_minor: number;
-      account_id?: string | null;
-      paid_by_name?: string;
-      split_mode?: "equal" | "custom" | "percentage";
-      notes?: string;
-      shares: Array<{
-        member_name: string;
-        member_role?: string;
-        target_share_minor?: number;
-        already_contributed_minor?: number;
-      }>;
-    }
-  ) =>
-    apiRequest<Record<string, unknown>>("/api/proxy/family/shared-expenses", {
-      method: "POST",
-      workspaceId: wsId,
-      body: JSON.stringify(payload),
-    }),
-  recordContribution: (wsId: string, contributionId: string, amountMinor: number, notes?: string) =>
-    apiRequest<Record<string, unknown>>(
-      `/api/proxy/family/contributions/${encodeURIComponent(contributionId)}/record`,
-      {
-        method: "POST",
-        workspaceId: wsId,
-        body: JSON.stringify({ amount_minor: amountMinor, notes }),
-      }
     ),
 };
