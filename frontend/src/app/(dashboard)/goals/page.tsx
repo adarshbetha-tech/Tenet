@@ -29,6 +29,7 @@ export default function GoalsPage() {
 
   const [name, setName] = React.useState("");
   const [targetInr, setTargetInr] = React.useState("");
+  const [currentSavedInr, setCurrentSavedInr] = React.useState("");
   const [targetDate, setTargetDate] = React.useState("");
   const [priority, setPriority] = React.useState<"high" | "medium" | "low">("medium");
   const [creating, setCreating] = React.useState(false);
@@ -69,15 +70,18 @@ export default function GoalsPage() {
     }
     setCreating(true);
     try {
+      const savedRupees = Number(currentSavedInr || "0");
       await goalsApi.create(activeWorkspace.id, {
         name: name.trim(),
         target_amount_minor: Math.round(rupees * 100),
+        current_amount_minor: Number.isFinite(savedRupees) && savedRupees > 0 ? Math.round(savedRupees * 100) : 0,
         target_date: targetDate,
         priority,
       });
       toast.success(`Created savings goal "${name.trim()}"`);
       setName("");
       setTargetInr("");
+      setCurrentSavedInr("");
       setTargetDate("");
       await load();
     } catch (err) {
@@ -149,7 +153,7 @@ export default function GoalsPage() {
         <h2 className="text-sm font-semibold flex items-center gap-1.5">
           <Plus className="h-4 w-4 text-primary" /> Create Savings Goal
         </h2>
-        <form onSubmit={handleCreateGoal} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+        <form onSubmit={handleCreateGoal} className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
           <div className="sm:col-span-2 space-y-1">
             <label htmlFor="goal-name" className="text-[11px] font-medium text-muted-foreground">Goal Name</label>
             <Input
@@ -170,6 +174,19 @@ export default function GoalsPage() {
               placeholder="50000"
               value={targetInr}
               onChange={(e) => setTargetInr(e.target.value)}
+              className="h-9 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="goal-saved" className="text-[11px] font-medium text-muted-foreground">Saved Now (INR ₹)</label>
+            <Input
+              id="goal-saved"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="0"
+              value={currentSavedInr}
+              onChange={(e) => setCurrentSavedInr(e.target.value)}
               className="h-9 text-xs font-mono"
             />
           </div>

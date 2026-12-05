@@ -50,6 +50,7 @@ export default function PersonalDashboardPage() {
   const { user, activeWorkspace } = useAuth();
   const [accounts, setAccounts] = React.useState<WorkspaceAccount[]>([]);
   const [selectedAccountIds, setSelectedAccountIds] = React.useState<string[]>([]);
+  const [rangeDays, setRangeDays] = React.useState<7 | 30 | 90 | 365>(30);
   const [summary, setSummary] = React.useState<{
     total_income: number;
     total_expense: number;
@@ -78,7 +79,7 @@ export default function PersonalDashboardPage() {
             net_savings: number;
             savings_rate_pct: number;
           };
-        }>("/api/proxy/dashboard/summary", { workspaceId: activeWorkspace.id }).catch(() => null),
+        }>(`/api/proxy/dashboard/summary?days=${rangeDays}`, { workspaceId: activeWorkspace.id }).catch(() => null),
         apiRequest<MonthlyCashflowPoint[]>("/api/proxy/dashboard/income-vs-expense?months=6", {
           workspaceId: activeWorkspace.id,
         }).catch(() => []),
@@ -113,7 +114,7 @@ export default function PersonalDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspace]);
+  }, [activeWorkspace, rangeDays]);
 
   React.useEffect(() => {
     void loadData();
@@ -166,7 +167,26 @@ export default function PersonalDashboardPage() {
               {getOrdinalDateHeading()}
             </h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-border bg-secondary/40 p-0.5 text-[11px]" role="group" aria-label="Date range filter">
+              {([
+                [7, "7D"],
+                [30, "30D"],
+                [90, "90D"],
+                [365, "1Y"],
+              ] as const).map(([days, label]) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setRangeDays(days)}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                    rangeDays === days ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <Button
               variant="outline"
               size="sm"
@@ -199,6 +219,18 @@ export default function PersonalDashboardPage() {
           holderName={user?.full_name || "Account Holder"}
           workspaceId={activeWorkspace?.id}
         />
+
+        <Card className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-muted-foreground">Personal Intelligence Modules:</span>
+          <div className="flex flex-wrap gap-1.5">
+            <Link href="/expense-analysis"><Button size="xs" variant="outline">Categories</Button></Link>
+            <Link href="/budgets"><Button size="xs" variant="outline">Budgets</Button></Link>
+            <Link href="/goals"><Button size="xs" variant="outline">Goals</Button></Link>
+            <Link href="/unusual-spending"><Button size="xs" variant="outline">Unusual Spend</Button></Link>
+            <Link href="/forecasts"><Button size="xs" variant="outline">Forecasts</Button></Link>
+            <Link href="/recommendations"><Button size="xs" variant="outline">AI Recommendations</Button></Link>
+          </div>
+        </Card>
       </div>
 
       {/* Right Column: Recent Transactions Feed */}

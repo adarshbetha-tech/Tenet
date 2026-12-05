@@ -1,3 +1,4 @@
+import secrets
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.core.config import settings
-from app.core.security import create_otp_verification_token, decode_token
+from app.core.security import create_otp_verification_token, decode_token, get_password_hash
 from app.models.entities import AuditLog, OtpChallenge, User
 from app.services.otp import (
     OTPProvider,
@@ -21,8 +22,14 @@ from app.services.otp import (
     validate_otp_code,
 )
 
-ALLOWED_PURPOSES = {"register", "login", "phone_verify"}
+ALLOWED_PURPOSES = {"register", "login", "phone_verify", "unified"}
 logger = logging.getLogger("app.otp")
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 
 
 def as_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -44,6 +51,23 @@ def extract_client_ip(request: Optional[Request]) -> str:
     if request.client and request.client.host:
         return str(request.client.host)[:64]
     return "unknown"
+
+
+def _daily_limit_exception(oldest_created_at: Optional[datetime], now: datetime) -> HTTPException:
+    oldest_dt = as_utc(oldest_created_at)
+    if oldest_dt is not None:
+        reset_at = oldest_dt + timedelta(hours=24)
+        retry_seconds = max(60, int((reset_at - now).total_seconds()))
+    else:
+        retry_seconds = 86400
+    hours, rem = divmod(retry_seconds, 3600)
+    mins = max(1, (rem + 59) // 60)
+    wait_label = f"{hours}h {mins}m" if hours > 0 else f"{mins}m"
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=f"Daily OTP SMS limit reached for this mobile number. Please try again in {wait_label}.",
+        headers={"Retry-After": str(retry_seconds)},
+    )
 
 
 async def _enforce_rate_limits(
@@ -80,6 +104,7 @@ async def _enforce_rate_limits(
         select(
             func.count(OtpChallenge.id),
             func.coalesce(func.sum(OtpChallenge.resend_count), 0),
+            func.min(OtpChallenge.created_at),
         ).where(
             OtpChallenge.phone_number == phone_e164,
             OtpChallenge.created_at >= day_cutoff,
@@ -87,13 +112,9 @@ async def _enforce_rate_limits(
             OtpChallenge.provider != "none",
         )
     )
-    phone_cnt, phone_resends = phone_res.one()
+    phone_cnt, phone_resends, oldest_created_at = phone_res.one()
     if int(phone_cnt or 0) + int(phone_resends or 0) >= settings.OTP_DAILY_SMS_LIMIT:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Daily OTP SMS limit reached for this mobile number.",
-            headers={"Retry-After": "86400"},
-        )
+        raise _daily_limit_exception(oldest_created_at, now)
 
     # 3. Active resend cooldown for same (phone, purpose)
     latest_pending = (
@@ -118,6 +139,25 @@ async def _enforce_rate_limits(
             )
 
 
+def _dispatch_error_http_exception(exc: Exception) -> HTTPException:
+    if isinstance(exc, OTPProviderError):
+        if exc.provider_code == 21608:
+            return HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "SMS delivery is currently restricted to Twilio-verified numbers because the SMS gateway is in Trial mode. "
+                    "Please enter a Twilio-verified mobile number."
+                ),
+            )
+        if exc.provider_code in (21211, 21614, 60200):
+            return HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="This mobile number cannot receive SMS verification messages. Please verify the number and try again.",
+            )
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Unable to dispatch OTP right now. Please try again shortly.",
+    )
 async def _find_verified_user_by_phone(db: AsyncSession, phone_e164: str) -> Optional[User]:
     return (
         await db.execute(
@@ -145,6 +185,13 @@ async def send_otp_challenge(
         phone_e164 = normalize_indian_phone(raw_phone)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    logger.info(
+        "OTP send request received: purpose=%s masked=%s provider_selected=%s",
+        purpose,
+        mask_phone(phone_e164),
+        provider.provider_name,
+    )
 
     now = datetime.now(timezone.utc)
     await _enforce_rate_limits(db, phone_e164, purpose, client_ip, now)
@@ -174,6 +221,14 @@ async def send_otp_challenge(
         else:
             # Account enumeration prevention: accept cleanly without sending an SMS or revealing absence
             should_dispatch = False
+    elif purpose == "unified":
+        if verified_owner is not None:
+            if not verified_owner.is_active:
+                should_dispatch = False
+            else:
+                target_user = verified_owner
+        else:
+            should_dispatch = True
 
     # Supersede overlapping active challenges for the same (phone, purpose)
     await db.execute(
@@ -244,10 +299,7 @@ async def send_otp_challenge(
                 )
             )
             await db.commit()
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Unable to dispatch OTP right now. Please try again shortly.",
-            ) from exc
+            raise _dispatch_error_http_exception(exc) from exc
     else:
         logger.info(
             "OTP login dispatch skipped (unregistered or unverified phone): masked=%s challenge_id=%s",
@@ -302,6 +354,13 @@ async def resend_otp_challenge(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
+    logger.info(
+        "OTP send request received: purpose=%s masked=%s provider_selected=%s",
+        purpose,
+        mask_phone(phone_e164),
+        provider.provider_name,
+    )
+
     challenge = (
         await db.execute(select(OtpChallenge).where(OtpChallenge.id == challenge_id))
     ).scalars().first()
@@ -350,20 +409,20 @@ async def resend_otp_challenge(
 
     if challenge.provider != "none":
         phone_res = await db.execute(
-            select(func.count(OtpChallenge.id), func.coalesce(func.sum(OtpChallenge.resend_count), 0)).where(
+            select(
+                func.count(OtpChallenge.id),
+                func.coalesce(func.sum(OtpChallenge.resend_count), 0),
+                func.min(OtpChallenge.created_at),
+            ).where(
                 OtpChallenge.phone_number == phone_e164,
                 OtpChallenge.created_at >= day_cutoff,
                 OtpChallenge.status != "failed",
                 OtpChallenge.provider != "none",
             )
         )
-        phone_cnt, phone_resends = phone_res.one()
+        phone_cnt, phone_resends, oldest_created_at = phone_res.one()
         if int(phone_cnt or 0) + int(phone_resends or 0) >= settings.OTP_DAILY_SMS_LIMIT:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Daily OTP SMS limit reached for this mobile number.",
-                headers={"Retry-After": "86400"},
-            )
+            raise _daily_limit_exception(oldest_created_at, now)
 
         try:
             send_res = await provider.send_verification(phone_e164)
@@ -384,10 +443,7 @@ async def resend_otp_challenge(
                 mask_phone(phone_e164),
                 str(exc),
             )
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Unable to resend OTP right now. Please try again shortly.",
-            ) from exc
+            raise _dispatch_error_http_exception(exc) from exc
 
     challenge.resend_count += 1
     challenge.resend_available_at = now + timedelta(seconds=settings.OTP_RESEND_COOLDOWN_SECONDS)
@@ -430,6 +486,7 @@ async def verify_otp_challenge(
     client_ip: str,
     totp_code: Optional[str] = None,
     current_user: Optional[User] = None,
+    full_name: Optional[str] = None,
 ) -> tuple[OtpChallenge, Optional[User], Optional[str]]:
     if purpose not in ALLOWED_PURPOSES:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unsupported OTP purpose")
@@ -476,8 +533,8 @@ async def verify_otp_challenge(
         if current_user is None or challenge.user_id != current_user.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized for this challenge")
 
-    # For non-existent login targets, increment attempt cleanly and fail identically
-    if purpose == "login" and (challenge.provider == "none" or not challenge.user_id):
+    # For non-existent or inactive targets on login/unified, handle cleanly without revealing account state
+    if purpose in {"login", "unified"} and challenge.provider == "none":
         next_attempts = challenge.attempt_count + 1
         await db.execute(
             update(OtpChallenge)
@@ -506,19 +563,23 @@ async def verify_otp_challenge(
             or target_user.phone_verified_at is None
         ):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired verification code")
+    elif purpose == "unified":
+        target_user = await _find_verified_user_by_phone(db, phone_e164)
+        if target_user is not None and not target_user.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated.")
 
-        # Never silently bypass enrolled MFA (TOTP) requirements — verify BEFORE burning upstream Twilio OTP
-        if target_user.is_totp_enabled:
-            if not totp_code:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="MFA verification required: provide totp_code.",
-                )
-            if not target_user.totp_secret or not pyotp.TOTP(target_user.totp_secret).verify(totp_code.strip(), valid_window=1):
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid MFA verification code.",
-                )
+    # Never silently bypass enrolled MFA (TOTP) requirements — verify BEFORE burning upstream Twilio OTP
+    if target_user is not None and target_user.is_totp_enabled:
+        if not totp_code:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="MFA verification required: provide totp_code.",
+            )
+        if not target_user.totp_secret or not pyotp.TOTP(target_user.totp_secret).verify(totp_code.strip(), valid_window=1):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid MFA verification code.",
+            )
 
     try:
         verify_res = await provider.check_verification(
@@ -654,6 +715,90 @@ async def verify_otp_challenge(
         )
         await db.commit()
         return challenge, current_user, None
+
+    if purpose == "unified":
+        res = await db.execute(
+            update(OtpChallenge)
+            .where(
+                and_(
+                    OtpChallenge.id == challenge.id,
+                    OtpChallenge.status == "pending",
+                    OtpChallenge.purpose == "unified",
+                    OtpChallenge.phone_number == phone_e164,
+                    OtpChallenge.expires_at > now,
+                    OtpChallenge.attempt_count < OtpChallenge.max_attempts,
+                )
+            )
+            .values(status="consumed", verified_at=now, consumed_at=now, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if res.rowcount != 1:
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="OTP challenge was already consumed or expired.")
+
+        existing_user = await _find_verified_user_by_phone(db, phone_e164)
+        if existing_user is not None:
+            if not existing_user.is_active:
+                await db.rollback()
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated.")
+            challenge.user_id = existing_user.id
+            db.add(
+                AuditLog(
+                    user_id=existing_user.id,
+                    action="USER_LOGIN_OTP_UNIFIED",
+                    entity_type="otp_challenge",
+                    entity_id=challenge.id,
+                    ip_address=client_ip,
+                    new_values={"masked_phone": mask_phone(phone_e164)},
+                )
+            )
+            await db.commit()
+            return challenge, existing_user, "existing"
+
+        # New verified mobile user registration without duplicate email collisions
+        await db.execute(
+            update(User)
+            .where(User.phone_number == phone_e164, User.phone_verified_at.is_(None))
+            .values(phone_number=None)
+            .execution_options(synchronize_session=False)
+        )
+        candidate_email = f"u{phone_e164[-10:]}@mobile.finsight.in"
+        email_taken = (await db.execute(select(User).where(User.email == candidate_email))).scalars().first()
+        if email_taken:
+            candidate_email = f"u{phone_e164[-10:]}_{uuid.uuid4().hex[:6]}@mobile.finsight.in"
+
+        cleaned_name = (full_name or "").strip()
+        resolved_name = cleaned_name[:150] if len(cleaned_name) >= 2 else "FinSight Member"
+
+        new_user = User(
+            email=candidate_email,
+            hashed_password=get_password_hash(secrets.token_urlsafe(24)),
+            full_name=resolved_name,
+            role="personal",
+            phone_number=phone_e164,
+            phone_verified_at=now,
+            onboarding_status="in_progress",
+            onboarding_step=2,
+            onboarding_metadata={"auth_method": "mobile_otp"},
+            is_active=True,
+            is_verified=True,
+        )
+        db.add(new_user)
+        await db.flush()
+        challenge.user_id = new_user.id
+        db.add(
+            AuditLog(
+                user_id=new_user.id,
+                action="USER_REGISTER_OTP_UNIFIED",
+                entity_type="user",
+                entity_id=new_user.id,
+                ip_address=client_ip,
+                new_values={"masked_phone": mask_phone(phone_e164)},
+            )
+        )
+        await db.commit()
+        await db.refresh(new_user)
+        return challenge, new_user, "new"
 
     # purpose == "login": Atomic one-time challenge consumption before session issuance
     res = await db.execute(

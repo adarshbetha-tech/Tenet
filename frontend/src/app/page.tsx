@@ -8,7 +8,6 @@ import {
   Building2,
   CalendarClock,
   Coins,
-  Info,
   Layers,
   Menu,
   ShieldCheck,
@@ -108,7 +107,7 @@ export default function HomePage() {
           {/* Same-page smooth navigation */}
           <nav
             aria-label="Landing Sections"
-            className="hidden md:flex items-center gap-1 rounded-xl border border-border/80 bg-card/70 p-1"
+            className="hidden md:flex items-center gap-7"
           >
             <a
               href="#what-we-solve"
@@ -116,10 +115,9 @@ export default function HomePage() {
                 e.preventDefault();
                 scrollToSection("what-we-solve");
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+              className="text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
             >
-              <Target className="h-3.5 w-3.5 text-primary" />
-              <span>What We Solve</span>
+              What We Solve
             </a>
             <a
               href="#workspaces"
@@ -127,10 +125,9 @@ export default function HomePage() {
                 e.preventDefault();
                 scrollToSection("workspaces");
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+              className="text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
             >
-              <Layers className="h-3.5 w-3.5 text-primary" />
-              <span>Workspaces</span>
+              Workspaces
             </a>
             <a
               href="#about-us"
@@ -138,10 +135,9 @@ export default function HomePage() {
                 e.preventDefault();
                 scrollToSection("about-us");
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors"
+              className="text-xs font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
             >
-              <Info className="h-3.5 w-3.5 text-primary" />
-              <span>About Us</span>
+              About Us
             </a>
           </nav>
 
@@ -188,29 +184,26 @@ export default function HomePage() {
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="md:hidden pt-4 pb-2 border-t border-border mt-3 space-y-3">
-            <div className="flex flex-col space-y-1.5 text-xs font-medium">
+            <div className="flex flex-col space-y-1.5 text-xs font-medium uppercase tracking-wider">
               <button
                 type="button"
                 onClick={() => scrollToSection("what-we-solve")}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+                className="px-3 py-2 rounded-lg hover:bg-secondary text-left text-muted-foreground hover:text-foreground"
               >
-                <Target className="h-3.5 w-3.5 text-primary" />
                 What We Solve
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection("workspaces")}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+                className="px-3 py-2 rounded-lg hover:bg-secondary text-left text-muted-foreground hover:text-foreground"
               >
-                <Layers className="h-3.5 w-3.5 text-primary" />
                 Workspaces
               </button>
               <button
                 type="button"
                 onClick={() => scrollToSection("about-us")}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-secondary text-left"
+                className="px-3 py-2 rounded-lg hover:bg-secondary text-left text-muted-foreground hover:text-foreground"
               >
-                <Info className="h-3.5 w-3.5 text-primary" />
                 About Us
               </button>
             </div>

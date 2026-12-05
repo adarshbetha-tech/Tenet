@@ -1,6 +1,6 @@
 import hashlib
 import hmac
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Literal, Optional
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse
@@ -12,14 +12,29 @@ from app.api.deps import WorkspaceContext, get_active_workspace_context
 from app.core.config import settings
 from app.core.money import paise_to_rupees, rupees_to_paise
 from app.db.session import get_db
-from app.models.entities import Account, Category, RawIngest, Transaction, Workspace
+from app.models.entities import (
+    Account,
+    AuditLog,
+    BankConsent,
+    Category,
+    LedgerEntry,
+    RawIngest,
+    Transaction,
+    Workspace,
+)
+from app.services.anomaly.service import evaluate_and_record_transaction_anomaly
+from app.services.categorization.service import (
+    classify_with_context,
+    load_workspace_categorization_context,
+)
 from app.services.import_service import create_import_preview
-from app.services.integrations.account_aggregator import aa_service
+from app.services.integrations.account_aggregator import aa_service, mask_account_number
 from app.services.integrations.webhooks import process_razorpay_webhook_payload
 from app.services.ledger_service import (
     LedgerServiceError,
     commit_import_batch,
     reverse_import_batch,
+    serialize_account,
     serialize_transaction,
 )
 from app.services.parent_minor_policy import evaluate_minor_spending_policy
@@ -36,6 +51,55 @@ class ConfirmImportRequest(BaseModel):
 
 class ReverseImportRequest(BaseModel):
     reason: Optional[str] = Field(None, max_length=500)
+
+
+class AADiscoverRequest(BaseModel):
+    bank_name: str = Field(..., min_length=2, max_length=100)
+    account_type: str = Field("savings", max_length=50)
+
+
+class AAConsentInitiateRequest(BaseModel):
+    bank_name: str = Field(..., min_length=2, max_length=100)
+    account_type: str = Field("savings", max_length=50)
+    selected_account_ref: Optional[str] = Field(None, max_length=120)
+    selected_account_mask: Optional[str] = Field(None, max_length=50)
+    account_holder_name: Optional[str] = Field(None, max_length=150)
+    ifsc_code: Optional[str] = Field(None, max_length=20)
+    nickname: Optional[str] = Field(None, max_length=100)
+    account_id: Optional[str] = None
+    phone_number: Optional[str] = None
+
+
+class AAConsentDecisionRequest(BaseModel):
+    decision: Literal["approved", "rejected", "expired", "failed"]
+    selected_account_ref: Optional[str] = Field(None, max_length=120)
+    selected_account_mask: Optional[str] = Field(None, max_length=50)
+    reason: Optional[str] = Field(None, max_length=255)
+
+
+def _serialize_consent(c: BankConsent) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "workspace_id": c.workspace_id,
+        "account_id": c.account_id,
+        "provider_name": c.provider_name,
+        "is_simulated": c.is_simulated,
+        "bank_name": c.bank_name,
+        "account_type": c.account_type,
+        "account_holder_name": c.account_holder_name,
+        "ifsc_code": c.ifsc_code,
+        "nickname": c.nickname,
+        "consent_handle": c.consent_handle,
+        "redirect_url": c.redirect_url,
+        "discovered_accounts": c.discovered_accounts or [],
+        "selected_account_ref": c.selected_account_ref,
+        "selected_account_mask": c.selected_account_mask,
+        "status": c.status,
+        "error_reason": c.error_reason,
+        "last_synced_at": c.last_synced_at.isoformat() if c.last_synced_at else None,
+        "expires_at": c.expires_at.isoformat() if c.expires_at else None,
+        "created_at": c.created_at.isoformat() if c.created_at else None,
+    }
 
 
 class ManualEntryRequest(BaseModel):
@@ -312,6 +376,459 @@ async def undo_import(
     db: AsyncSession = Depends(get_db),
 ):
     return await _reverse_import_handler(ingest_id, req.reason, idempotency_key, ctx, db)
+
+
+@router.post("/account-aggregator/discover")
+async def discover_aa_accounts(
+    req: AADiscoverRequest,
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+):
+    if ctx.membership.role == "viewer":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Viewers cannot discover bank accounts")
+    accounts = await aa_service.discover_accounts(
+        user_id=ctx.user.id,
+        bank_name=req.bank_name,
+        account_type=req.account_type,
+        workspace_type=ctx.workspace.workspace_type,
+    )
+    return {
+        "provider_name": aa_service.provider_name,
+        "is_simulated": True,
+        "notice": "Simulated Account Aggregator Sandbox discovery. No live bank credentials are requested or stored.",
+        "accounts": accounts,
+    }
+
+
+@router.get("/account-aggregator/consents")
+async def list_aa_consents(
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(BankConsent)
+            .where(BankConsent.workspace_id == ctx.workspace.id)
+            .order_by(BankConsent.created_at.desc())
+        )
+    ).scalars().all()
+    return [_serialize_consent(c) for c in rows]
+
+
+@router.post("/account-aggregator/consent", status_code=status.HTTP_201_CREATED)
+async def initiate_aa_consent(
+    req: AAConsentInitiateRequest,
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    if ctx.membership.role == "viewer":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Viewers cannot initiate bank consent")
+
+    phone = req.phone_number or ctx.user.phone_number or "+919876543210"
+    discovered = await aa_service.discover_accounts(
+        user_id=ctx.user.id,
+        bank_name=req.bank_name,
+        account_type=req.account_type,
+        workspace_type=ctx.workspace.workspace_type,
+    )
+    sbx = await aa_service.create_consent_request(user_id=ctx.user.id, phone=phone)
+    chosen = next(
+        (d for d in discovered if req.selected_account_ref and d["account_ref"] == req.selected_account_ref),
+        discovered[0] if discovered else None,
+    )
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(hours=int(sbx.get("expires_in_hours", 720)))
+
+    consent = BankConsent(
+        workspace_id=ctx.workspace.id,
+        user_id=ctx.user.id,
+        account_id=req.account_id,
+        provider_name=sbx["provider"],
+        is_simulated=True,
+        bank_name=req.bank_name.strip(),
+        account_type=req.account_type.strip().lower(),
+        account_holder_name=req.account_holder_name.strip() if req.account_holder_name else ctx.user.full_name,
+        ifsc_code=req.ifsc_code.strip().upper() if req.ifsc_code else (chosen["ifsc_code"] if chosen else None),
+        nickname=req.nickname.strip() if req.nickname else None,
+        consent_handle=sbx["consent_id"],
+        redirect_url=sbx["redirect_url"],
+        discovered_accounts=discovered,
+        selected_account_ref=chosen["account_ref"] if chosen else req.selected_account_ref,
+        selected_account_mask=mask_account_number(req.selected_account_mask or (chosen["masked_number"] if chosen else None)),
+        status="pending",
+        expires_at=expires_at,
+    )
+    db.add(consent)
+    await db.flush()
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="AA_CONSENT_INITIATED",
+            entity_type="bank_consent",
+            entity_id=consent.id,
+            new_values={"bank_name": consent.bank_name, "status": consent.status, "is_simulated": True},
+        )
+    )
+    await db.commit()
+    await db.refresh(consent)
+    return _serialize_consent(consent)
+
+
+@router.post("/account-aggregator/consent/{consent_id}/decision")
+async def decide_aa_consent(
+    consent_id: str,
+    req: AAConsentDecisionRequest,
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    consent = (
+        await db.execute(
+            select(BankConsent).where(BankConsent.id == consent_id, BankConsent.workspace_id == ctx.workspace.id)
+        )
+    ).scalars().first()
+    if not consent:
+        raise HTTPException(status_code=404, detail="Bank consent session not found in active workspace")
+
+    if consent.status == "revoked":
+        raise HTTPException(status_code=409, detail="Revoked consents cannot be modified; initiate a new consent.")
+
+    now = datetime.now(timezone.utc)
+    exp = consent.expires_at if consent.expires_at.tzinfo else consent.expires_at.replace(tzinfo=timezone.utc)
+    if now >= exp and req.decision == "approved":
+        consent.status = "expired"
+        consent.error_reason = "Consent handle expired before approval."
+        consent.updated_at = now
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Consent session has expired.")
+
+    if req.selected_account_ref:
+        consent.selected_account_ref = req.selected_account_ref
+    if req.selected_account_mask:
+        consent.selected_account_mask = mask_account_number(req.selected_account_mask)
+
+    consent.status = req.decision
+    consent.error_reason = req.reason if req.decision in {"rejected", "expired", "failed"} else None
+    consent.updated_at = now
+
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="AA_CONSENT_DECISION",
+            entity_type="bank_consent",
+            entity_id=consent.id,
+            new_values={"decision": req.decision, "reason": req.reason},
+        )
+    )
+    await db.commit()
+    await db.refresh(consent)
+    return _serialize_consent(consent)
+
+
+@router.post("/account-aggregator/consent/{consent_id}/revoke")
+async def revoke_aa_consent(
+    consent_id: str,
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    consent = (
+        await db.execute(
+            select(BankConsent).where(BankConsent.id == consent_id, BankConsent.workspace_id == ctx.workspace.id)
+        )
+    ).scalars().first()
+    if not consent:
+        raise HTTPException(status_code=404, detail="Bank consent session not found")
+
+    now = datetime.now(timezone.utc)
+    consent.status = "revoked"
+    consent.error_reason = "Revoked by user"
+    consent.updated_at = now
+
+    if consent.account_id:
+        acc = (
+            await db.execute(
+                select(Account).where(Account.id == consent.account_id, Account.workspace_id == ctx.workspace.id)
+            )
+        ).scalars().first()
+        if acc:
+            acc.connection_status = "revoked"
+            acc.updated_at = now
+
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="AA_CONSENT_REVOKED",
+            entity_type="bank_consent",
+            entity_id=consent.id,
+        )
+    )
+    await db.commit()
+    await db.refresh(consent)
+    return _serialize_consent(consent)
+
+
+@router.post("/account-aggregator/consent/{consent_id}/sync")
+async def sync_aa_consent_transactions(
+    consent_id: str,
+    ctx: WorkspaceContext = Depends(get_active_workspace_context),
+    db: AsyncSession = Depends(get_db),
+):
+    if ctx.membership.role == "viewer":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Viewers cannot sync bank feeds")
+
+    consent = (
+        await db.execute(
+            select(BankConsent).where(BankConsent.id == consent_id, BankConsent.workspace_id == ctx.workspace.id)
+        )
+    ).scalars().first()
+    if not consent:
+        raise HTTPException(status_code=404, detail="Bank consent session not found")
+
+    now = datetime.now(timezone.utc)
+    exp = consent.expires_at if consent.expires_at.tzinfo else consent.expires_at.replace(tzinfo=timezone.utc)
+    if now >= exp and consent.status in {"pending", "approved"}:
+        consent.status = "expired"
+        consent.updated_at = now
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Consent has expired and must be renewed before syncing.")
+
+    if consent.status != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot sync bank transactions while consent status is '{consent.status}'.",
+        )
+
+    acc: Optional[Account] = None
+    if consent.account_id:
+        acc = (
+            await db.execute(
+                select(Account).where(Account.id == consent.account_id, Account.workspace_id == ctx.workspace.id)
+            )
+        ).scalars().first()
+    if not acc:
+        acc_label = consent.nickname or f"{consent.bank_name} ({consent.account_type.replace('_', ' ').title()})"
+        acc = Account(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            account_name=acc_label,
+            account_number_mask=consent.selected_account_mask or "XX1001",
+            bank_name=consent.bank_name,
+            account_type=consent.account_type,
+            available_balance_minor=0,
+            posted_balance_minor=0,
+            currency=ctx.workspace.currency,
+            is_simulated=True,
+            is_active=True,
+            nickname=consent.nickname,
+            account_holder_name=consent.account_holder_name,
+            ifsc_code=consent.ifsc_code,
+            connection_source="aa_sandbox",
+            connection_status="connected",
+            provider_account_ref=consent.selected_account_ref,
+        )
+        db.add(acc)
+        await db.flush()
+        consent.account_id = acc.id
+    else:
+        acc.connection_source = "aa_sandbox"
+        acc.connection_status = "connected"
+        acc.provider_account_ref = consent.selected_account_ref or acc.provider_account_ref
+
+    rows, opening_balance_minor = await aa_service.fetch_account_dataset(
+        consent_id=consent.id,
+        user_id=ctx.user.id,
+        account_id=acc.id,
+        bank_name=consent.bank_name,
+        account_type=consent.account_type,
+        workspace_type=ctx.workspace.workspace_type,
+        selected_account_ref=consent.selected_account_ref,
+    )
+
+    # Check if this account needs initial opening balance entry on first sync
+    existing_ledger_cnt = (
+        await db.execute(
+            select(LedgerEntry.id).where(LedgerEntry.account_id == acc.id).limit(1)
+        )
+    ).scalars().first()
+    running_posted = int(acc.posted_balance_minor)
+    running_avail = int(acc.available_balance_minor)
+    if existing_ledger_cnt is None and opening_balance_minor > 0:
+        running_posted += opening_balance_minor
+        running_avail += opening_balance_minor
+        db.add(
+            LedgerEntry(
+                workspace_id=ctx.workspace.id,
+                account_id=acc.id,
+                transaction_id=None,
+                entry_type="credit",
+                amount_minor=opening_balance_minor,
+                balance_after_minor=running_posted,
+                currency=acc.currency,
+                created_at=now - timedelta(days=30),
+            )
+        )
+
+    existing_txs = (
+        await db.execute(
+            select(Transaction.dedupe_hash, Transaction.upi_ref).where(
+                Transaction.workspace_id == ctx.workspace.id,
+                Transaction.is_deleted == False,
+                Transaction.status != "reversed",
+            )
+        )
+    ).all()
+    seen_hashes = {h for h, _ in existing_txs if h}
+    seen_refs = {r for _, r in existing_txs if r}
+
+    cat_ctx = await load_workspace_categorization_context(db, ctx.workspace.id)
+
+    ingest_batch = RawIngest(
+        workspace_id=ctx.workspace.id,
+        user_id=ctx.user.id,
+        account_id=acc.id,
+        bank_consent_id=consent.id,
+        sync_source="aa_sandbox",
+        file_name=f"aa_sync_{consent.consent_handle}.json",
+        file_type="aa_sandbox",
+        bank_detected=consent.bank_name,
+        apply_to_balance=True,
+        total_rows=len(rows),
+        row_count=0,
+        duplicate_count=0,
+        ambiguous_count=0,
+        status="confirmed",
+        confirmed_at=now,
+    )
+    db.add(ingest_batch)
+    await db.flush()
+
+    inserted = 0
+    duplicates = 0
+    needs_review_cnt = 0
+    created_txs: list[Transaction] = []
+
+    for r in rows:
+        if r.dedupe_hash in seen_hashes or (r.upi_ref and r.upi_ref in seen_refs):
+            duplicates += 1
+            continue
+        seen_hashes.add(r.dedupe_hash)
+        if r.upi_ref:
+            seen_refs.add(r.upi_ref)
+
+        amt_minor = abs(rupees_to_paise(r.amount))
+        direction = "credit" if r.txn_type == "credit" else "debit"
+        signed_delta = amt_minor if direction == "credit" else -amt_minor
+        running_posted += signed_delta
+        running_avail += signed_delta
+
+        cat_res = classify_with_context(
+            cat_ctx,
+            payee_merchant=r.payee_merchant,
+            vpa=r.vpa,
+            description=r.description or "",
+            direction=direction,
+        )
+        if cat_res["needs_review"]:
+            needs_review_cnt += 1
+
+        tx_date = r.date if r.date.tzinfo else r.date.replace(tzinfo=timezone.utc)
+        tx = Transaction(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            account_id=acc.id,
+            category_id=cat_res["category_id"],
+            suggested_category_id=cat_res["suggested_category_id"],
+            raw_ingest_id=ingest_batch.id,
+            amount_minor=amt_minor,
+            direction=direction,
+            txn_type=direction,
+            currency=acc.currency,
+            balance_after_minor=running_posted,
+            date=tx_date,
+            payee_merchant=r.payee_merchant,
+            upi_ref=r.upi_ref,
+            vpa=r.vpa,
+            description=r.description,
+            source="aa_sandbox",
+            confidence=float(cat_res["confidence"]),
+            needs_review=bool(cat_res["needs_review"]),
+            category_review_status=cat_res["review_status"],
+            category_alternatives=cat_res["alternatives"],
+            explanation_text=cat_res["explanation"],
+            status="succeeded",
+            dedupe_hash=r.dedupe_hash,
+            is_deleted=False,
+        )
+        db.add(tx)
+        await db.flush()
+        created_txs.append(tx)
+
+        db.add(
+            LedgerEntry(
+                workspace_id=ctx.workspace.id,
+                account_id=acc.id,
+                transaction_id=tx.id,
+                entry_type="credit" if direction == "credit" else "debit",
+                amount_minor=signed_delta,
+                balance_after_minor=running_posted,
+                currency=acc.currency,
+                created_at=now,
+            )
+        )
+        inserted += 1
+
+    acc.posted_balance_minor = running_posted
+    acc.available_balance_minor = running_avail
+    acc.last_synced_at = now
+    acc.updated_at = now
+
+    ingest_batch.row_count = inserted
+    ingest_batch.duplicate_count = duplicates
+
+    consent.last_synced_at = now
+    consent.updated_at = now
+
+    for tx in created_txs:
+        await evaluate_and_record_transaction_anomaly(
+            db,
+            tx=tx,
+            workspace_id=ctx.workspace.id,
+            workspace_type=ctx.workspace.workspace_type,
+            is_historical_import=True,
+        )
+
+    db.add(
+        AuditLog(
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.user.id,
+            action="AA_SANDBOX_SYNC",
+            entity_type="bank_consent",
+            entity_id=consent.id,
+            new_values={
+                "account_id": acc.id,
+                "inserted": inserted,
+                "duplicates": duplicates,
+                "posted_balance_minor": running_posted,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(acc)
+    await db.refresh(consent)
+
+    return {
+        "success": True,
+        "provider": consent.provider_name,
+        "is_simulated": True,
+        "ingest_id": ingest_batch.id,
+        "inserted_count": inserted,
+        "duplicate_count": duplicates,
+        "needs_review_count": needs_review_cnt,
+        "account": serialize_account(acc),
+        "consent": _serialize_consent(consent),
+        "message": f"Synced {inserted} transactions ({duplicates} duplicates skipped) from {consent.bank_name} Sandbox.",
+    }
 
 
 @router.post("/account-aggregator/connect")

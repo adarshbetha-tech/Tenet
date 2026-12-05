@@ -87,7 +87,7 @@ class RegisterRequest(BaseModel):
 
 class OtpSendRequest(BaseModel):
     phone_number: str
-    purpose: Literal["register", "login", "phone_verify"]
+    purpose: Literal["register", "login", "phone_verify", "unified"]
     email: Optional[EmailStr] = None
 
 
@@ -95,15 +95,37 @@ class OtpResendRequest(BaseModel):
     challenge_id: Optional[str] = None
     challenge_token: Optional[str] = None
     phone_number: str
-    purpose: Literal["register", "login", "phone_verify"]
+    purpose: Literal["register", "login", "phone_verify", "unified"]
 
 
 class OtpVerifyRequest(BaseModel):
     challenge_id: str
     phone_number: str
     code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
-    purpose: Literal["register", "login", "phone_verify"]
+    purpose: Literal["register", "login", "phone_verify", "unified"]
     totp_code: Optional[str] = None
+
+
+class UnifiedOtpRequestBody(BaseModel):
+    phone_number: str
+    full_name: Optional[str] = Field(None, max_length=150)
+
+
+class UnifiedOtpVerifyBody(BaseModel):
+    phone_number: str
+    challenge_id: Optional[str] = None
+    challenge_token: Optional[str] = None
+    otp_code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    totp_code: Optional[str] = None
+    full_name: Optional[str] = Field(None, max_length=150)
+
+
+class OnboardingProgressPatch(BaseModel):
+    onboarding_status: Optional[Literal["in_progress", "completed"]] = None
+    onboarding_step: Optional[int] = Field(None, ge=1, le=7)
+    onboarding_metadata: Optional[dict] = None
+    full_name: Optional[str] = Field(None, min_length=2, max_length=150)
+    email: Optional[EmailStr] = None
 
 
 class TokenResponse(BaseModel):
@@ -112,6 +134,8 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user: dict
     workspaces: list = []
+    is_new_user: Optional[bool] = None
+    onboarding: Optional[dict] = None
 
 
 class RefreshRequest(BaseModel):
@@ -125,7 +149,7 @@ class ChangePasswordRequest(BaseModel):
 
 class OtpRequestBody(BaseModel):
     phone_number: str
-    purpose: Literal["login", "register", "phone_verify"] = "login"
+    purpose: Literal["login", "register", "phone_verify", "unified"] = "login"
     email: Optional[EmailStr] = None
 
 
@@ -177,9 +201,26 @@ async def _fetch_user_workspaces(db: AsyncSession, user_id: str) -> list[dict]:
             "workspace_type": ws.workspace_type,
             "role": mem.role,
             "currency": ws.currency,
+            "onboarding_completed": bool(getattr(ws, "onboarding_completed", True)),
+            "profile_metadata": getattr(ws, "profile_metadata", None) or {},
         }
         for ws, mem in rows
     ]
+
+
+def _serialize_auth_user(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": user.role,
+        "phone_number": user.phone_number,
+        "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
+        "is_totp_enabled": user.is_totp_enabled,
+        "onboarding_status": getattr(user, "onboarding_status", "completed"),
+        "onboarding_step": getattr(user, "onboarding_step", 7),
+        "onboarding_metadata": getattr(user, "onboarding_metadata", None) or {},
+    }
 
 
 @router.post("/register", response_model=TokenResponse)
@@ -285,15 +326,14 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user={
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role,
-            "phone_number": user.phone_number,
-            "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
-        },
+        user=_serialize_auth_user(user),
         workspaces=workspaces,
+        is_new_user=False,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -322,15 +362,14 @@ async def login(
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user={
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role,
-            "phone_number": user.phone_number,
-            "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
-        },
+        user=_serialize_auth_user(user),
         workspaces=workspaces,
+        is_new_user=False,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -499,15 +538,14 @@ async def verify_mobile_otp_login(
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user={
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role,
-            "phone_number": user.phone_number,
-            "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
-        },
+        user=_serialize_auth_user(user),
         workspaces=workspaces,
+        is_new_user=False,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
 
 
@@ -624,16 +662,147 @@ async def verify_mobile_otp_register(
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
-        user={
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": user.role,
-            "phone_number": user.phone_number,
-            "phone_verified_at": user.phone_verified_at.isoformat() if user.phone_verified_at else None,
-        },
+        user=_serialize_auth_user(user),
         workspaces=workspaces,
+        is_new_user=True,
+        onboarding={
+            "status": getattr(user, "onboarding_status", "completed"),
+            "step": getattr(user, "onboarding_step", 7),
+            "metadata": getattr(user, "onboarding_metadata", None) or {},
+        },
     )
+
+
+@router.post("/otp/unified/request")
+async def unified_mobile_otp_request(
+    req: UnifiedOtpRequestBody,
+    request: Request,
+    provider: OTPProvider = Depends(get_otp_provider_dep),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await send_otp_challenge(
+        db=db,
+        provider=provider,
+        raw_phone=req.phone_number,
+        purpose="unified",
+        client_ip=extract_client_ip(request),
+    )
+    return {
+        **res,
+        "challenge_token": res["challenge_id"],
+        "expires_in": res["expires_in_seconds"],
+        "otp_delivery_mode": "sms_gateway",
+    }
+
+
+@router.post("/otp/unified/verify", response_model=TokenResponse)
+async def unified_mobile_otp_verify(
+    req: UnifiedOtpVerifyBody,
+    request: Request,
+    provider: OTPProvider = Depends(get_otp_provider_dep),
+    db: AsyncSession = Depends(get_db),
+):
+    challenge_id = (req.challenge_id or req.challenge_token or "").strip()
+    if not challenge_id:
+        raise HTTPException(status_code=422, detail="challenge_id or challenge_token is required.")
+
+    _, user, marker = await verify_otp_challenge(
+        db=db,
+        provider=provider,
+        challenge_id=challenge_id,
+        raw_phone=req.phone_number,
+        code=req.otp_code,
+        purpose="unified",
+        client_ip=extract_client_ip(request),
+        totp_code=req.totp_code,
+        full_name=req.full_name,
+    )
+    assert user is not None
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    workspaces = await _fetch_user_workspaces(db, user.id)
+    is_new_user = marker == "new"
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user=_serialize_auth_user(user),
+        workspaces=workspaces,
+        is_new_user=is_new_user,
+        onboarding={
+            "status": user.onboarding_status,
+            "step": user.onboarding_step,
+            "metadata": user.onboarding_metadata or {},
+        },
+    )
+
+
+@router.get("/onboarding")
+async def get_onboarding_progress(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    workspaces = await _fetch_user_workspaces(db, current_user.id)
+    return {
+        "onboarding_status": current_user.onboarding_status,
+        "onboarding_step": current_user.onboarding_step,
+        "onboarding_metadata": current_user.onboarding_metadata or {},
+        "user": _serialize_auth_user(current_user),
+        "workspaces": workspaces,
+    }
+
+
+@router.patch("/onboarding")
+async def update_onboarding_progress(
+    req: OnboardingProgressPatch,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if req.full_name is not None:
+        current_user.full_name = req.full_name.strip()
+    if req.email is not None:
+        clean_email = str(req.email).lower().strip()
+        if clean_email != current_user.email:
+            clash = (
+                await db.execute(select(User).where(User.email == clean_email, User.id != current_user.id))
+            ).scalars().first()
+            if clash:
+                raise HTTPException(status_code=409, detail="This email address is already linked to another account.")
+            current_user.email = clean_email
+    if req.onboarding_status is not None:
+        current_user.onboarding_status = req.onboarding_status
+    if req.onboarding_step is not None:
+        current_user.onboarding_step = req.onboarding_step
+    if req.onboarding_metadata is not None:
+        merged = dict(current_user.onboarding_metadata or {})
+        merged.update(req.onboarding_metadata)
+        current_user.onboarding_metadata = merged
+
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            action="UPDATE_ONBOARDING_PROGRESS",
+            entity_type="user",
+            entity_id=current_user.id,
+            new_values={
+                "onboarding_status": current_user.onboarding_status,
+                "onboarding_step": current_user.onboarding_step,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    workspaces = await _fetch_user_workspaces(db, current_user.id)
+    return {
+        "onboarding_status": current_user.onboarding_status,
+        "onboarding_step": current_user.onboarding_step,
+        "onboarding_metadata": current_user.onboarding_metadata or {},
+        "user": _serialize_auth_user(current_user),
+        "workspaces": workspaces,
+    }
+
+
 @router.post("/refresh")
 async def refresh_access_token(req: RefreshRequest, db: AsyncSession = Depends(get_db)):
     payload = decode_token(req.refresh_token)
@@ -727,6 +896,9 @@ async def get_me(current_user: User = Depends(get_current_user), db: AsyncSessio
             current_user.phone_verified_at.isoformat() if current_user.phone_verified_at else None
         ),
         "is_totp_enabled": current_user.is_totp_enabled,
+        "onboarding_status": getattr(current_user, "onboarding_status", "completed"),
+        "onboarding_step": getattr(current_user, "onboarding_step", 7),
+        "onboarding_metadata": getattr(current_user, "onboarding_metadata", None) or {},
         "workspaces": workspaces,
         "accounts": [
             {

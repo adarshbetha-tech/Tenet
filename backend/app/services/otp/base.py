@@ -10,6 +10,17 @@ class OTPProviderConfigError(RuntimeError):
 class OTPProviderError(RuntimeError):
     """Raised when upstream OTP delivery or verification fails cleanly."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider_code: Optional[int] = None,
+        http_status: Optional[int] = None,
+    ) -> None:
+        super().__init__(message)
+        self.provider_code = provider_code
+        self.http_status = http_status
+
 
 @dataclass(frozen=True)
 class OTPSendResult:

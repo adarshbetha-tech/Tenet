@@ -42,7 +42,7 @@ export default function AboutPage() {
             <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
             <span>Protected with OTP verification and workspace isolation.</span>
           </div>
-          <Link href="/register">
+          <Link href="/login">
             <Button size="sm">Get Started</Button>
           </Link>
         </Card>

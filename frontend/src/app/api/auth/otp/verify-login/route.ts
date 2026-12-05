@@ -66,6 +66,8 @@ export async function POST(request: NextRequest) {
       user: data.user,
       workspaces,
       activeWorkspaceId: defaultWs?.id ?? null,
+      is_new_user: Boolean(data.is_new_user),
+      onboarding: data.onboarding ?? null,
     });
 
     setSessionCookies(response, {

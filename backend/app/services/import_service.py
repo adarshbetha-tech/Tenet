@@ -374,6 +374,13 @@ async def create_import_preview(
     await db.commit()
     await db.refresh(raw_ingest)
 
+    dates_iso = sorted(r["date"][:10] for r in preview_rows if r.get("date"))
+    statement_period = (
+        {"start_date": dates_iso[0], "end_date": dates_iso[-1]}
+        if dates_iso
+        else None
+    )
+
     return {
         "dry_run": True,
         "ingest_id": raw_ingest.id,
@@ -386,6 +393,7 @@ async def create_import_preview(
         "file_type": ext,
         "file_sha256": file_sha256,
         "detected_bank": detected_bank,
+        "statement_period": statement_period,
         "total_rows": len(preview_rows),
         "new_rows_count": new_count,
         "exact_duplicate_count": exact_count,

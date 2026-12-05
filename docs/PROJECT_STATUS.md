@@ -1,8 +1,8 @@
 # Project Status — `T1`–`T7` End-to-End Prototype Complete (`docs/PROJECT_STATUS.md`)
 
-**Last Updated:** 2026-12-05 (`T6` Multi-Agent Gemini AI Assistant, Minor Financial Learning, `/import` Center & Final Security/E2E Verification)  
-**Branch:** `main` (`d6aeed0` + `T6`)  
-**Scope:** Completed FinSight end-to-end across Personal, Minor, Parent, and Business workspaces: Alembic `0010_t6_ai_assistant_and_learning`; `google-genai` (`models/gemini-3.5-flash-lite`) + 10 specialized agents (45 workspace-isolated tools) with Pydantic validation, prompt-injection/PII safety & deterministic fallback; `/assistant` multi-agent chat UI; 10-module `/minor/learning` center with deterministic quiz scoring & badges; and live `/import` Statement Import Center. Note: live Supabase PostgreSQL (`aws-0-ap-southeast-2.pooler.supabase.com:5432`) remained unreachable from this network (`TimeoutError`), so SQLite (`upi_smart.db`) stays active with Supabase config preserved, and live Twilio SMS handset delivery awaits user OTP confirmation on a verified recipient handset.
+**Last Updated:** 2026-12-05 (`T8` FinSight Mobile OTP Auth, 7-Step Onboarding Persistence, Account Aggregator Sandbox Consent/Sync & Final Release Verification)  
+**Branch:** `main` (`f8e549d` + `T8`)  
+**Scope:** Added separated Login (`Welcome Back`, mobile number only) and Registration (`Create Your Account`, Full Name + mobile number) `+91` Twilio SMS OTP flows (`OTP_DAILY_SMS_LIMIT=20` local dev / `5` prod default, `OTP_MAX_ATTEMPTS=5`), persistent 7-step onboarding state (`0011_onboarding_and_aa_consent`), 3-card Workspace Selection Hub with Parental Parent/Minor role isolation, searchable Indian bank directory, full Account Aggregator consent lifecycle (`pending`, `approved`, `rejected`, `expired`, `revoked`, `failed`) with ledger-reconciled synchronization, reusable drag-and-drop `StatementUploader`, date-range dashboard filter, and confirmation-gated goal recommendations (`pytest` `73 passed`, `compileall` `0`, `tsc` `0`, `npm run lint` `0`, `npm run build` `65/65`).
 
 ---
 

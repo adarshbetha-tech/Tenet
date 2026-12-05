@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Optional
 from twilio.base.exceptions import TwilioException, TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
@@ -12,6 +13,14 @@ from app.services.otp.base import (
     OTPVerifyResult,
 )
 from app.services.otp.phone import mask_phone
+
+logger = logging.getLogger("app.otp")
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
+logger.setLevel(logging.INFO)
+logger.propagate = False
 
 
 class TwilioOTPProvider(OTPProvider):
@@ -40,9 +49,21 @@ class TwilioOTPProvider(OTPProvider):
         self._client = Client(account_sid, auth_token, http_client=self._http_client)
 
     def _send_sync(self, phone_e164: str) -> OTPSendResult:
+        masked = mask_phone(phone_e164)
+        logger.info("SMS dispatch attempted via Twilio Verify: to=%s channel=sms service_prefix=%s", masked, self.verify_service_sid[:6])
         verification = self._client.verify.v2.services(self.verify_service_sid).verifications.create(
             to=phone_e164,
             channel="sms",
+        )
+        attempts = getattr(verification, "send_code_attempts", None) or []
+        last_attempt_channel = attempts[-1].get("channel") if attempts and isinstance(attempts[-1], dict) else "sms"
+        logger.info(
+            "Twilio verification created: to=%s sid_prefix=%s status=%s attempts=%s channel=%s",
+            masked,
+            (verification.sid or "")[:6],
+            verification.status,
+            len(attempts),
+            last_attempt_channel,
         )
         return OTPSendResult(
             provider=self.provider_name,
@@ -51,11 +72,18 @@ class TwilioOTPProvider(OTPProvider):
         )
 
     def _check_sync(self, phone_e164: str, code: str) -> OTPVerifyResult:
+        masked = mask_phone(phone_e164)
         check = self._client.verify.v2.services(self.verify_service_sid).verification_checks.create(
             to=phone_e164,
             code=code,
         )
         approved = str(check.status or "").lower() == "approved"
+        logger.info(
+            "Twilio verification check completed: to=%s status=%s approved=%s",
+            masked,
+            check.status,
+            approved,
+        )
         return OTPVerifyResult(
             provider=self.provider_name,
             approved=approved,
@@ -70,14 +98,24 @@ class TwilioOTPProvider(OTPProvider):
                 timeout=self.timeout_seconds + 1.0,
             )
         except asyncio.TimeoutError as exc:
+            logger.warning("Twilio SMS dispatch timed out for to=%s", mask_phone(phone_e164))
             raise OTPProviderError(
                 f"OTP delivery timed out for {mask_phone(phone_e164)}"
             ) from exc
         except TwilioRestException as exc:
+            logger.warning(
+                "Twilio SMS dispatch rejected: to=%s http_status=%s twilio_code=%s",
+                mask_phone(phone_e164),
+                exc.status,
+                exc.code,
+            )
             raise OTPProviderError(
-                f"OTP provider rejected request (status={exc.status}, code={exc.code})"
+                f"OTP provider rejected request (status={exc.status}, code={exc.code})",
+                provider_code=exc.code,
+                http_status=exc.status,
             ) from exc
         except TwilioException as exc:
+            logger.warning("Twilio transport error during SMS dispatch for to=%s: %s", mask_phone(phone_e164), type(exc).__name__)
             raise OTPProviderError("OTP provider transport failure during SMS delivery") from exc
 
     async def check_verification(
@@ -100,7 +138,9 @@ class TwilioOTPProvider(OTPProvider):
             if exc.status == 404:
                 return OTPVerifyResult(provider=self.provider_name, approved=False, status="expired")
             raise OTPProviderError(
-                f"OTP verification provider error (status={exc.status}, code={exc.code})"
+                f"OTP verification provider error (status={exc.status}, code={exc.code})",
+                provider_code=exc.code,
+                http_status=exc.status,
             ) from exc
         except TwilioException as exc:
             raise OTPProviderError("OTP provider transport failure during verification") from exc

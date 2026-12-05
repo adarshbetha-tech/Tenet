@@ -7,6 +7,9 @@ export interface AuthUser {
   role: string;
   phone_number?: string | null;
   is_totp_enabled?: boolean;
+  onboarding_status?: "in_progress" | "completed" | string;
+  onboarding_step?: number;
+  onboarding_metadata?: Record<string, unknown>;
 }
 
 export interface WorkspaceSummary {
@@ -16,6 +19,8 @@ export interface WorkspaceSummary {
   role: string;
   currency: string;
   owner_user_id?: string;
+  onboarding_completed?: boolean;
+  profile_metadata?: Record<string, unknown>;
 }
 
 export interface WorkspaceAccount {
@@ -30,6 +35,14 @@ export interface WorkspaceAccount {
   balance: number;
   currency: string;
   is_simulated?: boolean;
+  is_active?: boolean;
+  nickname?: string | null;
+  account_holder_name?: string | null;
+  ifsc_code?: string | null;
+  connection_source?: string;
+  connection_status?: string;
+  provider_account_ref?: string | null;
+  last_synced_at?: string | null;
 }
 
 export interface SessionPayload {
@@ -158,7 +171,7 @@ export const authApi = {
     challenge_id: string;
     challenge_token?: string;
     phone_number: string;
-    purpose: "login" | "register";
+    purpose: "login" | "register" | "unified";
   }) =>
     apiRequest<{
       challenge_id: string;
@@ -167,10 +180,67 @@ export const authApi = {
       expires_in: number;
       expires_in_seconds: number;
       resend_available_in_seconds: number;
-      purpose: "login" | "register";
+      purpose: "login" | "register" | "unified";
       message?: string;
     }>("/api/auth/otp/resend", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  requestUnifiedOtp: (payload: { phone_number: string; full_name?: string }) =>
+    apiRequest<{
+      challenge_id: string;
+      challenge_token: string;
+      masked_phone: string;
+      expires_in: number;
+      expires_in_seconds: number;
+      resend_available_in_seconds: number;
+      purpose: "unified";
+      message?: string;
+    }>("/api/auth/otp/unified/request", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  verifyUnifiedOtp: (payload: {
+    phone_number: string;
+    challenge_id?: string;
+    challenge_token: string;
+    otp_code: string;
+    full_name?: string;
+    totp_code?: string;
+  }) =>
+    apiRequest<{
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+      activeWorkspaceId: string | null;
+      is_new_user: boolean;
+      onboarding?: { status: string; step: number; metadata?: Record<string, unknown> } | null;
+    }>("/api/auth/otp/unified/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getOnboarding: () =>
+    apiRequest<{
+      onboarding_status: string;
+      onboarding_step: number;
+      onboarding_metadata: Record<string, unknown>;
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+    }>("/api/proxy/auth/onboarding"),
+  updateOnboarding: (payload: {
+    onboarding_status?: "in_progress" | "completed";
+    onboarding_step?: number;
+    onboarding_metadata?: Record<string, unknown>;
+    full_name?: string;
+    email?: string;
+  }) =>
+    apiRequest<{
+      onboarding_status: string;
+      onboarding_step: number;
+      onboarding_metadata: Record<string, unknown>;
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+    }>("/api/proxy/auth/onboarding", {
+      method: "PATCH",
       body: JSON.stringify(payload),
     }),
   verifyOtpLogin: (payload: {
@@ -180,7 +250,13 @@ export const authApi = {
     otp_code: string;
     totp_code?: string;
   }) =>
-    apiRequest<{ user: AuthUser; workspaces: WorkspaceSummary[]; activeWorkspaceId: string | null }>(
+    apiRequest<{
+      user: AuthUser;
+      workspaces: WorkspaceSummary[];
+      activeWorkspaceId: string | null;
+      is_new_user?: boolean;
+      onboarding?: { status: string; step: number; metadata?: Record<string, unknown> } | null;
+    }>(
       "/api/auth/otp/verify-login",
       { method: "POST", body: JSON.stringify(payload) }
     ),
@@ -211,11 +287,41 @@ export const authApi = {
 
 export const workspaceApi = {
   list: () => apiRequest<WorkspaceSummary[]>("/api/proxy/workspaces"),
-  create: (payload: { name: string; workspace_type: WorkspaceType; currency?: string }) =>
+  create: (payload: {
+    name: string;
+    workspace_type: WorkspaceType;
+    currency?: string;
+    profile_metadata?: Record<string, unknown>;
+    onboarding_completed?: boolean;
+    skip_default_account?: boolean;
+  }) =>
     apiRequest<WorkspaceSummary>("/api/proxy/workspaces", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getBanksCatalog: () =>
+    apiRequest<{
+      banks: Array<{ id: string; name: string; short_name: string; ifsc_prefix: string; aa_fip_id: string }>;
+      account_types_by_workspace: Record<
+        string,
+        Array<{ value: string; label: string; backend_enum: string }>
+      >;
+    }>("/api/proxy/workspaces/banks/catalog"),
+  onboardProfile: (payload: {
+    workspace_type: WorkspaceType;
+    name: string;
+    full_name?: string;
+    email?: string;
+    business_category?: string;
+    gstin?: string;
+    guardian_or_minor_note?: string;
+    workspace_id?: string;
+    skip_default_account?: boolean;
+  }) =>
+    apiRequest<{ workspace: WorkspaceSummary; onboarding_status: string; onboarding_step: number }>(
+      "/api/proxy/workspaces/onboard-profile",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   getAccounts: (wsId: string) =>
     apiRequest<WorkspaceAccount[]>(`/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts`, {
       workspaceId: wsId,
@@ -228,13 +334,24 @@ export const workspaceApi = {
       account_number_mask: string;
       account_type?: string;
       initial_balance_minor?: number;
+      nickname?: string;
+      account_holder_name?: string;
+      ifsc_code?: string;
+      connection_source?: string;
+      provider_account_ref?: string;
     }
   ) =>
-    apiRequest(`/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts`, {
+    apiRequest<WorkspaceAccount>(`/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts`, {
       method: "POST",
       workspaceId: wsId,
+      headers: { "Idempotency-Key": makeIdempotencyKey("acc-create") },
       body: JSON.stringify(payload),
     }),
+  disconnectAccount: (wsId: string, accountId: string) =>
+    apiRequest<{ success: boolean; account: WorkspaceAccount; revoked_consents: number }>(
+      `/api/proxy/workspaces/${encodeURIComponent(wsId)}/accounts/${encodeURIComponent(accountId)}/disconnect`,
+      { method: "POST", workspaceId: wsId }
+    ),
   listLinkedMinors: (parentWsId: string) =>
     apiRequest<Array<Record<string, unknown>>>(
       `/api/proxy/workspaces/${encodeURIComponent(parentWsId)}/parent/minors`,
@@ -514,6 +631,13 @@ export interface RecommendationItem {
   recommended_budget_minor?: number;
   additional_monthly_minor?: number;
   shortfall_amount_minor?: number;
+  suggested_goal?: {
+    name: string;
+    target_amount_minor: number;
+    target_date: string;
+    priority: "high" | "medium" | "low";
+    recommended_monthly_minor: number;
+  };
   rationale: string;
   action_label: string;
 }
@@ -2036,6 +2160,7 @@ export interface ImportPreviewResponse {
   status: string;
   file_name: string;
   detected_bank: string;
+  statement_period?: { start_date: string; end_date: string } | null;
   account_id: string;
   account_posted_balance_minor: number;
   recommended_apply_to_balance: boolean;
@@ -2083,7 +2208,7 @@ export const importApi = {
     payload: {
       apply_to_balance: boolean;
       skip_exact_duplicates: boolean;
-      ambiguous_decisions?: Record<string, "keep" | "discard">;
+      ambiguous_decisions?: Record<string, "include" | "skip">;
     }
   ) =>
     apiRequest<Record<string, unknown>>(
@@ -2107,6 +2232,119 @@ export const importApi = {
         workspaceId: wsId,
         headers: { "Idempotency-Key": makeIdempotencyKey("ingest-rev") },
         body: JSON.stringify({ reason }),
+      }
+    ),
+};
+
+export interface DiscoveredBankAccount {
+  account_ref: string;
+  bank_name: string;
+  account_type: string;
+  masked_number: string;
+  ifsc_code: string;
+  fip_id: string;
+  is_simulated: boolean;
+  provider_label: string;
+}
+
+export interface BankConsentRecord {
+  id: string;
+  workspace_id: string;
+  account_id?: string | null;
+  provider_name: string;
+  is_simulated: boolean;
+  bank_name: string;
+  account_type: string;
+  account_holder_name?: string | null;
+  ifsc_code?: string | null;
+  nickname?: string | null;
+  consent_handle: string;
+  redirect_url?: string | null;
+  discovered_accounts: DiscoveredBankAccount[];
+  selected_account_ref?: string | null;
+  selected_account_mask?: string | null;
+  status: "pending" | "approved" | "rejected" | "expired" | "revoked" | "failed";
+  error_reason?: string | null;
+  last_synced_at?: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export const aaApi = {
+  discover: (wsId: string, payload: { bank_name: string; account_type: string }) =>
+    apiRequest<{
+      provider_name: string;
+      is_simulated: boolean;
+      notice: string;
+      accounts: DiscoveredBankAccount[];
+    }>("/api/proxy/ingest/account-aggregator/discover", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  listConsents: (wsId: string) =>
+    apiRequest<BankConsentRecord[]>("/api/proxy/ingest/account-aggregator/consents", {
+      workspaceId: wsId,
+    }),
+  initiateConsent: (
+    wsId: string,
+    payload: {
+      bank_name: string;
+      account_type: string;
+      selected_account_ref?: string;
+      selected_account_mask?: string;
+      account_holder_name?: string;
+      ifsc_code?: string;
+      nickname?: string;
+      account_id?: string;
+      phone_number?: string;
+    }
+  ) =>
+    apiRequest<BankConsentRecord>("/api/proxy/ingest/account-aggregator/consent", {
+      method: "POST",
+      workspaceId: wsId,
+      body: JSON.stringify(payload),
+    }),
+  decideConsent: (
+    wsId: string,
+    consentId: string,
+    payload: {
+      decision: "approved" | "rejected" | "expired" | "failed";
+      selected_account_ref?: string;
+      selected_account_mask?: string;
+      reason?: string;
+    }
+  ) =>
+    apiRequest<BankConsentRecord>(
+      `/api/proxy/ingest/account-aggregator/consent/${encodeURIComponent(consentId)}/decision`,
+      {
+        method: "POST",
+        workspaceId: wsId,
+        body: JSON.stringify(payload),
+      }
+    ),
+  syncConsent: (wsId: string, consentId: string) =>
+    apiRequest<{
+      success: boolean;
+      provider: string;
+      is_simulated: boolean;
+      ingest_id: string;
+      inserted_count: number;
+      duplicate_count: number;
+      needs_review_count: number;
+      account: WorkspaceAccount;
+      consent: BankConsentRecord;
+      message: string;
+    }>(`/api/proxy/ingest/account-aggregator/consent/${encodeURIComponent(consentId)}/sync`, {
+      method: "POST",
+      workspaceId: wsId,
+    }),
+  revokeConsent: (wsId: string, consentId: string) =>
+    apiRequest<BankConsentRecord>(
+      `/api/proxy/ingest/account-aggregator/consent/${encodeURIComponent(consentId)}/revoke`,
+      {
+        method: "POST",
+        workspaceId: wsId,
       }
     ),
 };

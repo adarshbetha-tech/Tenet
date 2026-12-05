@@ -14,6 +14,7 @@ import {
   analyticsApi,
   ApiError,
   budgetsApi,
+  goalsApi,
   type RecommendationItem,
 } from "@/lib/api";
 
@@ -22,6 +23,7 @@ function routeForRecommendation(type: string): string {
     case "budget_adjustment":
       return "/budgets";
     case "goal_contribution":
+    case "goal_suggestion":
       return "/goals";
     case "anomaly_review":
       return "/unusual-spending";
@@ -70,6 +72,25 @@ export default function RecommendationsPage() {
       await load();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Could not apply recommended budget.");
+    } finally {
+      setApplyingId(null);
+    }
+  };
+
+  const handleConfirmSuggestedGoal = async (rec: RecommendationItem) => {
+    if (!activeWorkspace || !rec.suggested_goal) return;
+    setApplyingId(rec.id);
+    try {
+      await goalsApi.create(activeWorkspace.id, {
+        name: rec.suggested_goal.name,
+        target_amount_minor: rec.suggested_goal.target_amount_minor,
+        target_date: rec.suggested_goal.target_date,
+        priority: rec.suggested_goal.priority,
+      });
+      toast.success(`Created savings goal "${rec.suggested_goal.name}"`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Could not create recommended goal.");
     } finally {
       setApplyingId(null);
     }
@@ -163,6 +184,15 @@ export default function RecommendationsPage() {
                     onClick={() => void handleQuickApplyBudget(rec)}
                   >
                     {applyingId === rec.id ? "Applying..." : "Apply Suggested Limit"}
+                  </Button>
+                )}
+                {rec.suggested_goal && (
+                  <Button
+                    size="sm"
+                    disabled={applyingId === rec.id}
+                    onClick={() => void handleConfirmSuggestedGoal(rec)}
+                  >
+                    {applyingId === rec.id ? "Creating..." : "Confirm & Create Goal"}
                   </Button>
                 )}
                 <Link href={routeForRecommendation(rec.type)}>
